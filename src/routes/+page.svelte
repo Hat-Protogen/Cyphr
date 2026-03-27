@@ -1,6 +1,7 @@
 <script lang="ts">
   // Svelte components
   import * as Dialog from "$lib/components/ui/dialog";
+  import { Button } from "$lib/components/ui/button/index.js";
   import { db } from "$lib/firebase";
 
   // Firebase authentication(sign in, create new, sign in with google)
@@ -21,6 +22,7 @@
   import {
     collection,
     getDocs,
+    getDoc,
     addDoc,
     deleteDoc,
     doc,
@@ -38,17 +40,24 @@
   let password = $state("");
 
   async function handleSubmit() {
-    if (mode === "login") {
+    try {
+      if (mode === "login") {
       await signInWithEmailAndPassword(auth, email, password);
+      getUserData();
     } else {
       await createUserWithEmailAndPassword(auth, email, password);
     }
 
     loginOpen = false;
+    } catch {
+      console.log("Invalid credentials");
+    }
+    
   }
 
   async function handleGoogleSignIn() {
     await signInWithPopup(auth, googleProvider);
+    getUserData();
     loginOpen = false;
   }
 
@@ -57,21 +66,6 @@
     await signOut(auth);
   }
 
-  // Links a password and an email, so you can sign in with google, then with password
-  // async function linkPassword(email: string, password: string) {
-  //   const user = auth.currentUser;
-
-  //   if (!user) return;
-
-  //   const credential = EmailAuthProvider.credential(email, password);
-
-  //   try {
-  //     await linkWithCredential(user, credential);
-  //     console.log("Password linked successfully.");
-  //   } catch (error) {
-  //     console.error("Linking failed:", error);
-  //   }
-  // }
 
   type Chat = {
     allowedUIDs: Array<String>;
@@ -83,6 +77,8 @@
 
   let gcList = $state([]);
   let dmList = $state([]);
+
+  let userDisplayName = $state()
 
   // Function to read the collection passed as a parameter
   async function readDatabase(collectionName: string, listToSet: Array<Chat>) {
@@ -115,27 +111,6 @@
     // for (var i = 0; i < todoList.length; i++) {
     //   todoNameList[i] = todoList[i].name;
     // }
-  }
-
-  async function createDocument(
-    collectionName: string,
-    listToSet: Array<Chat>,
-  ) {
-    // Creates the doc, and sets the fields
-    // !!! REQUIRES A FORM !!!
-    // const docRef = await addDoc(collection(db, collectionName), {
-    //   name: formName,
-    //   completed: formCompleted,
-    // });
-
-    // console.log("Document written with ID: ", docRef.id);
-
-    // // Resets the form
-    // formName = "";
-    // formCompleted = false;
-
-    // Update the current snapshot
-    readDatabase(collectionName, listToSet);
   }
 
   async function editDocument(
@@ -173,20 +148,40 @@
     );
   }
 
-  onMount(() => {});
+  onMount(async () => {
+    if($user !== null){
+      await getUserData();
+    } 
+  });
+
+  async function getUserData(){
+    
+    if($user !== null){
+      let docRef = doc(db, "Accounts", $user.uid);
+      let snapshot = await getDoc(docRef);
+
+      let data = snapshot.data();
+      userDisplayName = data?.displayName;
+    } else {
+      console.log("User is null");
+    }
+  }
+  
+  
 </script>
 
 {#if $user}
   <p>UID: {$user.uid}</p>
   <p>Email: {$user.email}</p>
   <p>Name: {$user.displayName}</p>
+  <p>Display name from database: {userDisplayName}</p>
 {/if}
 
 <!-- Dialog for logins -->
 <Dialog.Root bind:open={loginOpen}>
   <Dialog.Trigger>
-    <button class="btn">Sign In</button>
-    <button on:click={handleLogout}> Log Out </button>
+    <Button class="btn" variant="outline">Sign In</Button>
+    <Button onclick={handleLogout} variant="outline"> Log Out </Button>
   </Dialog.Trigger>
 
   <Dialog.Content class="sm:max-w-md">
@@ -211,24 +206,24 @@
         class="input"
       />
 
-      <button on:click={handleSubmit} class="btn w-full">
+      <Button variant="outline" onclick={handleSubmit} class="btn w-full">
         {mode === "login" ? "Sign In" : "Create Account"}
-      </button>
+      </Button>
 
-      <button
+      <Button variant="outline"
         class="text-sm text-muted-foreground underline"
-        on:click={() => (mode = mode === "login" ? "register" : "login")}
+        onclick={() => (mode = mode === "login" ? "register" : "login")}
       >
         {mode === "login"
           ? "Need an account? Create one"
           : "Already have an account? Sign in"}
-      </button>
-      <button
-        on:click={handleGoogleSignIn}
+      </Button>
+      <Button variant="outline"
+        onclick={handleGoogleSignIn}
         class="border rounded-md py-2 hover:bg-muted transition"
       >
         Continue with Google
-      </button>
+      </Button>
     </div>
   </Dialog.Content>
 </Dialog.Root>
