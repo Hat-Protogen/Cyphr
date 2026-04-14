@@ -108,7 +108,7 @@
       <h1 class="text-5xl">Welcome to Cyphr!</h1>
     </div>
     <!-- Login on the right -->
-    <div class="flex flex-col mt-50 m-20 items-center">
+    <div class="flex flex-col m-50 items-center">
       <h1 class="text-5xl mb-5">
         {mode === "login" ? "Login" : "Create An Account"}
       </h1>
