@@ -1,8 +1,9 @@
 <script lang="ts">
   // Svelte components
-  import * as Dialog from "$lib/components/ui/dialog";
+  import * as Dialog from "$lib/components/ui/dialog/index.js";
   import * as Avatar from "$lib/components/ui/avatar/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
+  import { Separator } from "$lib/components/ui/separator/index.js";
 
   // Firebase authentication(sign in, create new, sign in with google)
   import {
@@ -18,17 +19,23 @@
   // Which projects auth to use
   import { db, auth, googleProvider } from "$lib/firebase";
 
+  // Doc & Database management
   import {
     collection,
+    doc,
     getDocs,
     getDoc,
     addDoc,
     deleteDoc,
-    doc,
     updateDoc,
+    onSnapshot,
   } from "firebase/firestore";
 
   import { onMount } from "svelte";
+
+  import SunIcon from "@lucide/svelte/icons/sun";
+  import MoonIcon from "@lucide/svelte/icons/moon";
+  import { systemPrefersMode, toggleMode } from "mode-watcher";
 
   let user: User | null = $state(null);
 
@@ -70,11 +77,12 @@
 
   type Chat = {
     allowedUIDs: Array<String>;
-    chatName: String;
-    docId: String;
+    chatName: string;
+    docId: any;
+    photoURL: string;
   };
 
-  let gcList = $state([]);
+  let gcList: Array<Chat> = $state([]);
   let dmList = $state([]);
 
   onMount(async () => {
@@ -94,10 +102,36 @@
       let data = snapshot.data();
       userDisplayName = data?.displayName;
       username = data?.username;
+      loadgChats();
     } else {
       console.log("User is null");
     }
   }
+
+  async function loadgChats(){
+    let gcCollection = collection(db, "Group Chats");
+    let gchatsSnapshot = await getDocs(gcCollection);
+
+    gcList = gchatsSnapshot.docs.map(
+      (doc) => ({docId: doc.id, ...doc.data()}) as Chat,);
+
+    // Removes chats that the user isn't in !!!! VERY UNSECURE !!!!
+    gcList = gcList.filter(chat => chat.allowedUIDs.indexOf(`${user?.uid}`) >= 0);
+  }
+
+  async function openChat(chatOpened: Chat){
+    console.log("opened chat" + chatOpened);
+    // Load the messages collection
+  }
+
+  async function newChat(){
+    await addDoc(collection(db, "Group Chats"), {
+      allowedUIDs: [],
+      chatName: "",
+      photoURL: "",
+    });
+    console.log("Chat created");
+    }
 </script>
 
 <!-- LOGGED OUT -->
@@ -112,29 +146,29 @@
       <h1 class="text-5xl mb-5">
         {mode === "login" ? "Login" : "Create An Account"}
       </h1>
-      <div class="flex flex-col w-110 border rounded-lg p-2">
+      <div class="flex flex-col w-110 border rounded-lg p-2 h-100 gap-8">
         <input
           type="email"
           placeholder="Email"
           bind:value={email}
-          class="input border-2 w-full rounded-lg"
+          class="input border-2 w-full rounded-lg h-10"
         />
 
         <input
           type="password"
           placeholder="Password"
           bind:value={password}
-          class="input border-2 w-full rounded-lg"
+          class="input border-2 w-full rounded-lg h-10"
         />
 
-        <Button variant="outline" onclick={handleSubmit} class="btn w-full">
+        <Button variant="outline" onclick={handleSubmit} class="btn w-full h-10">
           {mode === "login" ? "Sign In" : "Create Account"}
         </Button>
 
         <div class="flex w-full justify-between">
           <Button
             variant="outline"
-            class="text-sm text-muted-foreground underline"
+            class="text-sm text-muted-foreground underline h-10"
             onclick={() => (mode = mode === "login" ? "register" : "login")}
           >
             {mode === "login"
@@ -144,7 +178,7 @@
           <Button
             variant="outline"
             onclick={handleGoogleSignIn}
-            class="border rounded-md py-2 hover:bg-muted transition"
+            class="border rounded-md py-2 hover:bg-muted transition h-10"
           >
             Continue with Google
           </Button>
@@ -158,7 +192,7 @@
   <!-- WHOLE PAGE DIV -->
   <div class="flex w-full h-dvh justify-between">
     <!-- LEFT SIDEBAR -->
-    <div class="h-dvh w-75 border">
+    <div class="h-dvh w-120 border p-4">
       <!-- USER -->
       <div class="flex gap-2 items-center">
         <Avatar.Root>
@@ -172,29 +206,53 @@
       <p>Email: {user?.email}</p>
       <p>Name: {user?.displayName}</p>
       <p>Display name from database: {userDisplayName}</p>
-      <p>{user?.photoURL}</p>
 
-      <Avatar.Root>
-        <Avatar.Image
-          src="https://lh3.googleusercontent.com/a/ACg8ocKf8TDRCR75GUMMfhWDRI1hWtx63MnHLl3uDonynsC7GAuzAjIj=s96-c"
-          alt={user.displayName}
-        />
-        <Avatar.Fallback>{user.displayName?.substring(0, 1)}</Avatar.Fallback>
-      </Avatar.Root>
+      <Separator class="mt-5 mb-2"/>
+      <p class="text-2xl">GROUP CHATS</p>
+      {#each gcList as chat}
+       <div>
+       <Button class="flex gap-3 items-center outline p-2 h-12 w-full" onclick={() => openChat(chat)}>
+        <Avatar.Root>
+          <Avatar.Image src={chat.photoURL} alt={chat.chatName} />
+          <Avatar.Fallback>{chat.chatName.substring(0, 1)}</Avatar.Fallback>
+        </Avatar.Root>
+        <p>{chat.chatName}</p>
+       </Button>
+        
+       </div> 
+      
+      {/each}
 
-      <Avatar.Root>
-        <Avatar.Image
-          src="https://i0.wp.com/picjumbo.com/wp-content/uploads/beautiful-nature-mountain-scenery-with-flowers-free-photo.jpg?w=2210&quality=70"
-          alt={user.displayName}
-        />
-        <Avatar.Fallback>{user.displayName?.substring(0, 1)}</Avatar.Fallback>
-      </Avatar.Root>
+      <Separator class="mt-5 mb-2"/>
+      <p class="text-2xl">DMS</p>
     </div>
     <!-- CENTER PAGE -->
-    <div class="h-full border w-full"></div>
+    <div class="h-full border w-full">
+      <!-- Top bar -->
+      <div class="flex w-full h-15 border">
+
+      </div>
+      <!-- Center content -->
+       <div class="flex p-4">
+
+       </div>
+    </div>
     <!-- RIGHT SIDEBAR -->
-    <div class="h-full min-w-75 border">
+    <div class="h-full min-w-75 border p-4">
+    <!-- Top bar -->
+    <div class="flex justify-end align-middle gap-2">
+      <Button onclick={toggleMode} variant="outline" size="icon">
+        <SunIcon
+          class="h-[1.2rem] w-[1.2rem] scale-100 rotate-0 transition-all! dark:scale-0 dark:-rotate-90"
+        />
+        <MoonIcon
+          class="absolute h-[1.2rem] w-[1.2rem] scale-0 rotate-90 transition-all! dark:scale-100 dark:rotate-0"
+        />
+        <span class="sr-only">Toggle theme</span>
+      </Button>
       <Button onclick={handleLogout} variant="outline">Log Out</Button>
+    </div>
+      
     </div>
   </div>
 {/if}
