@@ -118,11 +118,16 @@
     // Removes chats that the user isn't in !!!! VERY UNSECURE !!!!
     gcList = gcList.filter(chat => chat.allowedUIDs.indexOf(`${user?.uid}`) >= 0);
   }
+  
+  let messages = $state([]);
 
   async function openChat(chatOpened: Chat){
     console.log("opened chat" + chatOpened);
     // Load the messages collection
+    let messagesDb = collection(db, "Group Chats", "messages");
+    // yadda yadda get the messages doc in the list
   }
+ 
 
   async function newChat(){
     await addDoc(collection(db, "Group Chats"), {
