@@ -29,6 +29,7 @@
     deleteDoc,
     updateDoc,
     onSnapshot,
+    Timestamp,
   } from "firebase/firestore";
 
   import { onMount } from "svelte";
@@ -80,10 +81,17 @@
     chatName: string;
     docId: any;
     photoURL: string;
+    chatCollection: string;
+  };
+
+  type Message = {
+    uid: string;
+    message: string;
+    timeStamp: Timestamp;
   };
 
   let gcList: Array<Chat> = $state([]);
-  let dmList = $state([]);
+  let dmList: Array<Chat> = $state([]);
 
   onMount(async () => {
     if (user !== null) {
@@ -108,35 +116,103 @@
     }
   }
 
-  async function loadgChats(){
+  async function loadgChats() {
     let gcCollection = collection(db, "Group Chats");
     let gchatsSnapshot = await getDocs(gcCollection);
 
     gcList = gchatsSnapshot.docs.map(
-      (doc) => ({docId: doc.id, ...doc.data()}) as Chat,);
+      (doc) =>
+        ({
+          docId: doc.id,
+          chatCollection: "Group Chats",
+          ...doc.data(),
+        }) as Chat,
+    );
 
-    // Removes chats that the user isn't in !!!! VERY UNSECURE !!!!
-    gcList = gcList.filter(chat => chat.allowedUIDs.indexOf(`${user?.uid}`) >= 0);
+    // Removes chats that the user isn't in !!!! VERY INSECURE !!!!
+    // REPLACE WITH MAKING IT ONLY READ THE ONES THE USER IS ALLOWED IN
+    gcList = gcList.filter(
+      (chat) => chat.allowedUIDs.indexOf(`${user?.uid}`) >= 0,
+    );
   }
-  
-  let messages = $state([]);
 
-  async function openChat(chatOpened: Chat){
-    console.log("opened chat" + chatOpened);
+  async function loadDmChats() {
+    let dmCollection = collection(db, "DMs");
+    let dmchatsSnapshot = await getDocs(dmCollection);
+
+    dmList = dmchatsSnapshot.docs.map(
+      (doc) =>
+        ({
+          docId: doc.id,
+          chatCollection: "DMs",
+          ...doc.data(),
+        }) as Chat,
+    );
+
+    // Removes chats that the user isn't in !!!! VERY INSECURE !!!!
+    // REPLACE WITH MAKING IT ONLY READ THE ONES THE USER IS ALLOWED IN
+    dmList = dmList.filter(
+      (chat) => chat.allowedUIDs.indexOf(`${user?.uid}`) >= 0,
+    );
+  }
+
+  let messages: Array<Message> = $state([]);
+  let currentChatDetails = $state({
+    name: "",
+    photo: "",
+  });
+
+  async function openChat(chatOpened: Chat) {
+    currentChatDetails.name = chatOpened.chatName;
+    currentChatDetails.photo = chatOpened.photoURL;
     // Load the messages collection
-    let messagesDb = collection(db, "Group Chats", "messages");
-    // yadda yadda get the messages doc in the list
-  }
- 
+    let messagesDb = await getDocs(
+      collection(db, chatOpened.chatCollection, chatOpened.docId, "messages"),
+    );
 
-  async function newChat(){
-    await addDoc(collection(db, "Group Chats"), {
-      allowedUIDs: [],
+    // yadda yadda get the messages doc in the list
+    messages = messagesDb.docs.map(
+      (doc) =>
+        ({
+          ...doc.data(),
+        }) as Message,
+    );
+
+    messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
+  }
+
+  // Converts UNIX timestamps to actual readable dates
+  function timestampToDate(stamp: Timestamp) {
+    let date = new Date(stamp.seconds * 1000);
+    let dateString = date.toLocaleString("en-US", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+      timeZoneName: "short",
+    });
+    return dateString;
+  }
+
+  // Creates a new chat
+  async function newChat(chatCollection: "DMs" | "Group Chats") {
+    await addDoc(collection(db, chatCollection), {
+      allowedUIDs: [user?.uid],
       chatName: "",
       photoURL: "",
     });
     console.log("Chat created");
-    }
+    loadgChats();
+    loadDmChats();
+  }
+
+  async function sendMessage(
+    chatCollection: "DMs" | "Group Chats",
+    chatDoc: string,
+    message: string,
+  ) {}
 </script>
 
 <!-- LOGGED OUT -->
@@ -166,7 +242,11 @@
           class="input border-2 w-full rounded-lg h-10"
         />
 
-        <Button variant="outline" onclick={handleSubmit} class="btn w-full h-10">
+        <Button
+          variant="outline"
+          onclick={handleSubmit}
+          class="btn w-full h-10"
+        >
           {mode === "login" ? "Sign In" : "Create Account"}
         </Button>
 
@@ -212,52 +292,107 @@
       <p>Name: {user?.displayName}</p>
       <p>Display name from database: {userDisplayName}</p>
 
-      <Separator class="mt-5 mb-2"/>
+      <Separator class="mt-5 mb-2" />
       <p class="text-2xl">GROUP CHATS</p>
       {#each gcList as chat}
-       <div>
-       <Button class="flex gap-3 items-center outline p-2 h-12 w-full" onclick={() => openChat(chat)}>
-        <Avatar.Root>
-          <Avatar.Image src={chat.photoURL} alt={chat.chatName} />
-          <Avatar.Fallback>{chat.chatName.substring(0, 1)}</Avatar.Fallback>
-        </Avatar.Root>
-        <p>{chat.chatName}</p>
-       </Button>
-        
-       </div> 
-      
+        <div>
+          <Button
+            class="flex gap-3 items-center outline p-2 h-12 w-full"
+            onclick={() => openChat(chat)}
+          >
+            <Avatar.Root>
+              <Avatar.Image src={chat.photoURL} alt={chat.chatName} />
+              <Avatar.Fallback>{chat.chatName.substring(0, 1)}</Avatar.Fallback>
+            </Avatar.Root>
+            <p>{chat.chatName}</p>
+          </Button>
+        </div>
       {/each}
+      <Button
+        class="flex align-middle w-full"
+        onclick={() => newChat("Group Chats")}>+</Button
+      >
 
-      <Separator class="mt-5 mb-2"/>
+      <Separator class="mt-5 mb-2" />
       <p class="text-2xl">DMS</p>
+      {#each dmList as chat}
+        <div>
+          <Button
+            class="flex gap-3 items-center outline p-2 h-12 w-full"
+            onclick={() => openChat(chat)}
+          >
+            <Avatar.Root>
+              <Avatar.Image src={chat.photoURL} alt={chat.chatName} />
+              <Avatar.Fallback>{chat.chatName.substring(0, 1)}</Avatar.Fallback>
+            </Avatar.Root>
+            <p>{chat.chatName}</p>
+          </Button>
+        </div>
+      {/each}
+      <Button class="flex align-middle w-full" onclick={() => newChat("DMs")}
+        >+</Button
+      >
     </div>
     <!-- CENTER PAGE -->
-    <div class="h-full border w-full">
+    <div class="flex flex-col min-h-lvh border w-full">
       <!-- Top bar -->
-      <div class="flex w-full h-15 border">
+      <div class="flex items-center w-full h-15 border gap-4">
+        <Avatar.Root class="ml-4">
+          <Avatar.Image
+            src={currentChatDetails.photo}
+            alt={currentChatDetails.name}
+          />
+          <Avatar.Fallback
+            >{currentChatDetails.name.substring(0, 1)}</Avatar.Fallback
+          >
+        </Avatar.Root>
 
+        <p class="text-2xl">
+          {currentChatDetails.name}
+        </p>
       </div>
       <!-- Center content -->
-       <div class="flex p-4">
-
-       </div>
+      <div class="flex flex-col p-4 h-full overflow-y-auto scroll-smooth">
+        {#each messages as message}
+          {#if message.uid == user.uid}
+            <!-- Message area -->
+            <div class="flex justify-end w-full">
+              <!-- Actual physical box -->
+              <div class="flex flex-col outline rounded-2xl p-2">
+                <p>UID: {message?.uid}</p>
+                <p>Message: {message?.message}</p>
+                <p>timeStamp: {timestampToDate(message?.timeStamp)}</p>
+              </div>
+            </div>
+          {:else}
+            <div class="flex justify-start w-full">
+              <!-- Actual physical box -->
+              <div class="flex flex-col outline rounded-2xl p-2">
+                <p>UID: {message?.uid}</p>
+                <p>Message: {message?.message}</p>
+                <p>timeStamp: {timestampToDate(message?.timeStamp)}</p>
+              </div>
+            </div>
+          {/if}
+        {/each}
+      </div>
+      <div class="justify-self-end w-full border h-25"></div>
     </div>
     <!-- RIGHT SIDEBAR -->
     <div class="h-full min-w-75 border p-4">
-    <!-- Top bar -->
-    <div class="flex justify-end align-middle gap-2">
-      <Button onclick={toggleMode} variant="outline" size="icon">
-        <SunIcon
-          class="h-[1.2rem] w-[1.2rem] scale-100 rotate-0 transition-all! dark:scale-0 dark:-rotate-90"
-        />
-        <MoonIcon
-          class="absolute h-[1.2rem] w-[1.2rem] scale-0 rotate-90 transition-all! dark:scale-100 dark:rotate-0"
-        />
-        <span class="sr-only">Toggle theme</span>
-      </Button>
-      <Button onclick={handleLogout} variant="outline">Log Out</Button>
-    </div>
-      
+      <!-- Top bar -->
+      <div class="flex justify-end align-middle gap-2">
+        <Button onclick={toggleMode} variant="outline" size="icon">
+          <SunIcon
+            class="h-[1.2rem] w-[1.2rem] scale-100 rotate-0 transition-all! dark:scale-0 dark:-rotate-90"
+          />
+          <MoonIcon
+            class="absolute h-[1.2rem] w-[1.2rem] scale-0 rotate-90 transition-all! dark:scale-100 dark:rotate-0"
+          />
+          <span class="sr-only">Toggle theme</span>
+        </Button>
+        <Button onclick={handleLogout} variant="outline">Log Out</Button>
+      </div>
     </div>
   </div>
 {/if}
