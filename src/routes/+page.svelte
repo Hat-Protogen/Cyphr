@@ -1,4 +1,5 @@
 <script lang="ts">
+//#region IMPORTS
   // Svelte components
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import * as Avatar from "$lib/components/ui/avatar/index.js";
@@ -46,8 +47,9 @@
   import { systemPrefersMode, toggleMode } from "mode-watcher";
 
   import { ScrollState } from "runed";
-  import { MessageSquareDashed } from "lucide-svelte";
+  //#endregion
 
+  //#region USER LOGIN
   let user: User | null = $state(null);
 
   onAuthStateChanged(auth, (u) => {
@@ -86,26 +88,6 @@
     await signOut(auth);
   }
 
-  type Chat = {
-    allowedUIDs: Array<String>;
-    chatName: string;
-    docId: any;
-    photoURL: string;
-    owner: string;
-    chatCollection: string;
-  };
-
-  type Message = {
-    uid: string;
-    message: string;
-    timeStamp: Timestamp;
-    docName: string;
-  };
-
-  let formMessage = $state();
-
-  let gcList: Array<Chat> = $state([]);
-  let dmList: Array<Chat> = $state([]);
 
   onMount(async () => {
     if (user !== null) {
@@ -138,6 +120,32 @@
       console.log("User is null");
     }
   }
+  //#endregion
+
+  // Little wait function
+  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+  type Chat = {
+    allowedUIDs: Array<String>;
+    chatName: string;
+    docId: any;
+    photoURL: string;
+    owner: string;
+    chatCollection: string;
+  };
+
+  type Message = {
+    uid: string;
+    message: string;
+    timeStamp: Timestamp;
+    docName: string;
+  };
+
+  let formMessage = $state();
+
+  let gcList: Array<Chat> = $state([]);
+  let dmList: Array<Chat> = $state([]);
+
 
   async function loadgChats() {
     let gcCollection = collection(db, "Group Chats");
@@ -185,16 +193,13 @@
     photo: "",
   });
 
-  let messagesQuery: any = $state();
+  let messagesQuery: any = $state([]);
   let messagesRef: any = $state();
 
   async function openChat(chatOpened: Chat) {
     currentChatDetails.name = chatOpened.chatName;
     currentChatDetails.photo = chatOpened.photoURL;
     // Load the messages collection
-    // let messagesDb = await getDocs(
-    //   collection(db, chatOpened.chatCollection, chatOpened.docId, "messages")
-    // );
     // Should load only the first 20 messages
     let messagesDb = await getDocs(
       query(
@@ -205,7 +210,8 @@
     );
 
     messagesRef = chatOpened;
-    messagesQuery = messagesDb;
+
+    messagesQuery = await messagesQuery.concat(messagesDb.docs);
 
     // yadda yadda get the messages doc in the list
     messages = messagesDb.docs.map(
@@ -218,24 +224,27 @@
 
     messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
 
+    await wait(30);
     scroll.scrollToBottom();
   }
 
+  // Defines the element that is watched for scrolling
   let el = $state<HTMLElement>();
 
+  // Defines what happens when the user scrolls up
   const scroll = new ScrollState({
     element: () => el,
     behavior: "smooth",
     onScroll(e) {
-      if (scroll.arrived && scroll.progress.y == 0) {
+      if (scroll.arrived.top && scroll.progress.y == 0) {
         loadMoreMessages();
       }
     },
   });
 
-  // chatOpened: Chat
+  // Loads more chats when the user scrolls up
   async function loadMoreMessages() {
-    let lastMessage = messagesQuery.docs[messagesQuery.docs.length - 1];
+    let lastMessage = await messagesQuery[messagesQuery.length - 1];
     let newMessages = await getDocs(
       query(
         collection(
@@ -261,6 +270,7 @@
     for (var i = 0; i < messagesToAdd.length; i++) {
       messages.push(messagesToAdd[i]);
     }
+    messagesQuery = await messagesQuery.concat(newMessages.docs);
 
     messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
   }
@@ -281,6 +291,7 @@
     return dateString;
   }
 
+  // Creates a timestamp for this current moment
   async function createCurrentTimestamp() {
     // new Timestamp(Date.now() / 1000, 0)
     let stamp: Timestamp = Timestamp.now();
@@ -300,12 +311,18 @@
     loadDmChats();
   }
 
+  // Sends a message in the current chat
   async function sendMessage() {
     // chatCollection: "DMs" | "Group Chats",
     // chatDoc: string,
     // collection(db, chatCollection, chatDoc, "messages")
     let stamp = await createCurrentTimestamp();
-    await addDoc(messagesRef, {
+    let docRef = await addDoc(collection(
+          db,
+          messagesRef.chatCollection,
+          messagesRef.docId,
+          "messages",
+        ), {
       message: formMessage,
       timeStamp: stamp,
       uid: user?.uid,
@@ -315,9 +332,14 @@
       message: formMessage,
       timeStamp: stamp,
       uid: user?.uid,
+      docName: docRef.id,
     } as Message);
 
     formMessage = "";
+
+    document.getElementById("inputFocus")?.focus();
+    await wait(30);
+    scroll.scrollToBottom();
   }
 </script>
 
@@ -487,11 +509,12 @@
         {/each}
       </div>
       <div class="justify-self-end w-full border h-25">
-        <form onsubmit={sendMessage}>
+        <form onsubmit={sendMessage} class="flex w-full">
           <Input
+            id="inputFocus"
             type="message"
             placeholder="Message"
-            class="max-w-xs"
+            class="max-w-full"
             bind:value={formMessage}
           />
           <Button type="submit">Send</Button>
