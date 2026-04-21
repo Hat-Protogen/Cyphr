@@ -4,6 +4,7 @@
   import * as Avatar from "$lib/components/ui/avatar/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
   import { Separator } from "$lib/components/ui/separator/index.js";
+  import { Input } from "$lib/components/ui/input/index.js";
 
   // Firebase authentication(sign in, create new, sign in with google)
   import {
@@ -30,6 +31,12 @@
     updateDoc,
     onSnapshot,
     Timestamp,
+    query,
+    orderBy,
+    limit,
+    startAfter,
+    setDoc
+
   } from "firebase/firestore";
 
   import { onMount } from "svelte";
@@ -81,6 +88,7 @@
     chatName: string;
     docId: any;
     photoURL: string;
+    owner: string;
     chatCollection: string;
   };
 
@@ -89,6 +97,8 @@
     message: string;
     timeStamp: Timestamp;
   };
+
+  let formMessage = $state();
 
   let gcList: Array<Chat> = $state([]);
   let dmList: Array<Chat> = $state([]);
@@ -105,12 +115,23 @@
   async function getUserData() {
     if (user !== null) {
       let docRef = doc(db, "Accounts", `${user?.uid}`);
-      let snapshot = await getDoc(docRef);
+      if(docRef !== null){
+        let snapshot = await getDoc(docRef);
 
-      let data = snapshot.data();
-      userDisplayName = data?.displayName;
-      username = data?.username;
-      loadgChats();
+        let data = snapshot.data();
+        userDisplayName = data?.displayName;
+        username = data?.username;
+        loadgChats();
+      } else {
+        await setDoc(doc(db, "Accounts", user.uid), 
+        {
+          displayName: "",
+          friendUIDs: [],
+          pfpUrl: "",
+          username: "",
+        });
+      }
+      
     } else {
       console.log("User is null");
     }
@@ -162,13 +183,22 @@
     photo: "",
   });
 
+  let messagesQuery: any = $state();
+  let messagesRef: any = $state();
+
   async function openChat(chatOpened: Chat) {
     currentChatDetails.name = chatOpened.chatName;
     currentChatDetails.photo = chatOpened.photoURL;
     // Load the messages collection
-    let messagesDb = await getDocs(
-      collection(db, chatOpened.chatCollection, chatOpened.docId, "messages"),
-    );
+    // let messagesDb = await getDocs(
+    //   collection(db, chatOpened.chatCollection, chatOpened.docId, "messages")
+    // );
+    // Should load only the first 20 messages
+    let messagesDb = await getDocs(query(collection(db, chatOpened.chatCollection, chatOpened.docId, "messages"), orderBy("timeStamp", "desc"), limit(20)));
+
+    console.log(messagesDb);
+    messagesRef = collection(db, chatOpened.chatCollection, chatOpened.docId, "messages");
+    messagesQuery = messagesDb;
 
     // yadda yadda get the messages doc in the list
     messages = messagesDb.docs.map(
@@ -181,9 +211,32 @@
     messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
   }
 
+  async function loadMoreMessages(chatOpened: Chat){
+    let lastMessage = messagesQuery.docs[messagesQuery.docs.length-1];
+    let newMessages = await getDocs(query(collection(db, chatOpened.chatCollection, chatOpened.docId, "messages"), orderBy("timeStamp", "desc"), startAfter(lastMessage), limit(20)));
+
+    let messagesToAdd = newMessages.docs.map(
+      (doc) =>
+        ({
+          ...doc.data(),
+        }) as Message,
+    );
+
+    for(var i = 0; i < messagesToAdd.length; i++){
+      messages.push(messagesToAdd[i]);
+    }
+
+    for(var i = 0; i < newMessages.docs.length; i++){
+      messagesQuery.docs.push(newMessages.docs[i]);
+    }
+    
+    messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
+  }
+
   // Converts UNIX timestamps to actual readable dates
   function timestampToDate(stamp: Timestamp) {
-    let date = new Date(stamp.seconds * 1000);
+    // new Date(stamp.seconds * 1000)
+    let date = stamp.toDate();
     let dateString = date.toLocaleString("en-US", {
       year: "numeric",
       month: "long",
@@ -196,12 +249,19 @@
     return dateString;
   }
 
+  async function createCurrentTimestamp(){
+    // new Timestamp(Date.now() / 1000, 0)
+    let stamp: Timestamp = Timestamp.now();
+    return stamp;
+  }
+
   // Creates a new chat
   async function newChat(chatCollection: "DMs" | "Group Chats") {
     await addDoc(collection(db, chatCollection), {
       allowedUIDs: [user?.uid],
       chatName: "",
       photoURL: "",
+      owner: user?.uid
     });
     console.log("Chat created");
     loadgChats();
@@ -209,10 +269,25 @@
   }
 
   async function sendMessage(
-    chatCollection: "DMs" | "Group Chats",
-    chatDoc: string,
-    message: string,
-  ) {}
+    // chatCollection: "DMs" | "Group Chats",
+    // chatDoc: string,
+  ) {
+    // collection(db, chatCollection, chatDoc, "messages")
+    let stamp = await createCurrentTimestamp();
+    await addDoc(messagesRef, {
+      message: formMessage,
+      timeStamp: stamp,
+      uid: user?.uid,
+    });
+
+    messages.push(
+      {message: formMessage,
+      timeStamp: stamp,
+      uid: user?.uid,} as Message)
+
+    formMessage = "";
+
+  }
 </script>
 
 <!-- LOGGED OUT -->
@@ -359,6 +434,7 @@
             <div class="flex justify-end w-full">
               <!-- Actual physical box -->
               <div class="flex flex-col outline rounded-2xl p-2">
+                <!-- Pfp, other user data based on their UID -->
                 <p>UID: {message?.uid}</p>
                 <p>Message: {message?.message}</p>
                 <p>timeStamp: {timestampToDate(message?.timeStamp)}</p>
@@ -376,7 +452,13 @@
           {/if}
         {/each}
       </div>
-      <div class="justify-self-end w-full border h-25"></div>
+      <div class="justify-self-end w-full border h-25">
+      <form onsubmit={sendMessage}>
+        <Input type="message" placeholder="Message" class="max-w-xs" bind:value={formMessage}/>
+        <Button type="submit">Send</Button>
+      </form>
+        
+      </div>
     </div>
     <!-- RIGHT SIDEBAR -->
     <div class="h-full min-w-75 border p-4">
