@@ -137,9 +137,6 @@
 
   onMount(async () => {
     console.clear();
-    if (user !== null) {
-      await getUserData();
-    }
   });
 
   let userDisplayName = $state();
@@ -455,6 +452,7 @@
     });
 
     newChatName = "";
+    newChatPhoto = "";
     toast("Created new chat");
     console.log("Chat created");
 
@@ -462,15 +460,20 @@
     loadDmChats();
   }
 
+  // Delete a chat
   async function deleteChat() {}
 
-  async function changeOwner() {}
+  // Changes who has group chat controls (add member, delete)
+  async function changeChatOwner() {}
 
+  // Adds a member to the current chat
   async function addMember() {}
 
-  async function changeName() {}
+  // Changes the current chat's name
+  async function changeChatName() {}
 
-  async function changePhoto() {}
+  // Changes the current chat's photo
+  async function changeChatPhoto() {}
 
   // Sends a message in the current chat
   async function sendMessage() {
@@ -499,11 +502,35 @@
 
     document.getElementById("inputFocus")?.focus();
   }
+
+  let editingMessage = $state();
+  let editedMessageContent = $state();
+  // Edit message
+  async function editMessage(){
+
+  }
 </script>
+
+<svelte:head>
+  {#if currentChatDetails.name != ""}
+    <title>Cyphr - {currentChatDetails.name}</title>
+  {:else}
+    <title>Cyphr</title>
+  {/if}
+  {#if currentChatDetails.photo != ""}
+    <link rel="icon" href={currentChatDetails.photo} />
+  {:else}
+  <!-- Default icon -->
+    <link rel="icon" href={"https://lh3.googleusercontent.com/a/ACg8ocJeGEy72RSZoqN7K8gtWT3N_3A6QnFg5zmSPbmje-YfxpB7mr8=s96-c"}/>
+  {/if}
+  
+</svelte:head>
+
+
 
 <!-- LOGGED OUT -->
 {#if user === null}
-  <div class="flex justify-between">
+  <div class="flex justify-between" in:fade={{duration: 400}}  out:fade={{duration: 400}}>
     <!-- Stuff on the left -->
     <div class="flex w-1/2 justify-center mt-50">
       <h1 class="text-5xl">Welcome to Cyphr!</h1>
@@ -569,7 +596,7 @@
   <!-- LOGGED IN -->
 {:else}
   <!-- WHOLE PAGE DIV -->
-  <div class="flex w-full h-dvh justify-between">
+  <div class="flex w-full h-dvh justify-between" in:fade={{duration: 600}} out:fade={{duration: 200}}>
     <!-- LEFT SIDEBAR -->
     <div class="h-dvh w-120 border p-4 overflow-y-scroll">
       <!-- USER -->
@@ -593,7 +620,7 @@
       {#each gcList as chat}
         <div>
           <Button
-            class="flex outline p-2 min-h-12 h-auto w-full"
+            class="flex outline p-2 min-h-12 h-auto w-full bg-input" variant="outline"
             onclick={() => openChat(chat)}
           >
             <div class="flex place-items-start items-center w-full gap-3">
@@ -603,7 +630,7 @@
                   >{chat?.chatName?.substring(0, 1)}</Avatar.Fallback
                 >
               </Avatar.Root>
-              <p class="text-left wrap-anywhere min-w-0 h-fit text-wrap">
+              <p class="text-left wrap-anywhere min-w-0 h-fit text-wrap text-sidebar-accent-foreground">
                 {chat.chatName}
               </p>
             </div>
@@ -646,7 +673,7 @@
       </Dialog.Root>
 
       <Separator class="mt-5 mb-2" />
-      <p class="text-2xl">DMS</p>
+      <p class="text-2xl">DMS - WIP</p>
       {#each dmList as chat}
         <div>
           <Button
@@ -663,9 +690,9 @@
           </Button>
         </div>
       {/each}
-      <Button class="flex align-middle w-full" onclick={() => newChat("DMs")}
+      <!-- <Button class="flex align-middle w-full" onclick={() => newChat("DMs")}
         >+</Button
-      >
+      > -->
     </div>
     <!-- CENTER PAGE -->
     <div class="flex flex-col min-h-lvh border w-full">
@@ -840,6 +867,8 @@
       <!-- DIALOG FOR PEOPLE -->
       <!-- (RECOMMEND FRIENDS, THEN ABLE TO USE USERNAMES) -->
       <Button>+ People</Button>
+      <!-- CONFIRMATION DIALOG -->
+      <!-- (Type the chat name to confirm) -->
       <Button>Delete chat</Button>
 
       <!-- USERS -->
