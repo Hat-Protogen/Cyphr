@@ -80,13 +80,13 @@
           // CREATE DOC, SET DETAILS
           // GIVE A TEMP USERNAME
           // IF THEY DON'T HAVE AN ACCOUNT, CREATE ONE
-          const docRef = doc(db, "Accounts", user.uid);
+          const docRef = doc(db, "Accounts", `${user?.uid}`);
           const docSnap = await getDoc(docRef);
 
           if (docSnap.exists()) {
             return;
           } else {
-            await setDoc(doc(db, "Accounts", user.uid), {
+            await setDoc(doc(db, "Accounts", `${user?.uid}`), {
             displayName: email.split("@")[0],
             friendUIDs: [],
             pfpURL: "",
@@ -110,17 +110,17 @@
     // CREATE DOC, SET DETAILS
     // IF THEY DON'T HAVE AN ACCOUNT, CREATE ONE
 
-    const docRef = doc(db, "Accounts", user.uid);
+    const docRef = doc(db, "Accounts", `${user?.uid}`);
     const docSnap = await getDoc(docRef);
 
     if (docSnap.exists()) {
       return;
     } else {
-      await setDoc(doc(db, "Accounts", user.uid), {
-        displayName: user.displayName,
+      await setDoc(doc(db, "Accounts", `${user?.uid}`), {
+        displayName: user?.displayName,
         friendUIDs: [],
-        pfpURL: user.photoURL,
-        username: user.email.split("@")[0],
+        pfpURL: user?.photoURL,
+        username: `${user?.email?.split("@")[0]}`,
       });
     };
   }
@@ -161,14 +161,11 @@
         let data = snapshot.data();
         userDisplayName = data?.displayName;
         username = data?.username;
+
         loadgChats();
+        loadDmChats();
       } else {
-        await setDoc(doc(db, "Accounts", user.uid), {
-          displayName: "",
-          friendUIDs: [],
-          pfpUrl: "",
-          username: "",
-        });
+        console.error("Attempted to access user without account document.");
       }
     } else {
       console.log("User is null");
@@ -205,13 +202,13 @@
     let gcCollection = collection(db, "Group Chats");
     let gchatsSnapshot = await getDocs(gcCollection);
 
-    gcList = gchatsSnapshot.docs.map(
+    gcList = await gchatsSnapshot.docs.map(
       (doc) =>
         ({
           docId: doc.id,
           chatCollection: "Group Chats",
           ...doc.data(),
-        }) as Chat,
+        }) as Chat
     );
 
     // Removes chats that the user isn't in !!!! VERY INSECURE !!!!
@@ -219,6 +216,8 @@
     gcList = gcList.filter(
       (chat) => chat.allowedUIDs.indexOf(`${user?.uid}`) >= 0,
     );
+
+    console.log(gcList);
   }
 
   async function loadDmChats() {
@@ -585,7 +584,7 @@
             <div class="flex place-items-start items-center w-full gap-3">
               <Avatar.Root>
                 <Avatar.Image src={chat?.photoURL} alt={chat?.chatName} />
-                <Avatar.Fallback>{chat?.chatName.substring(0, 1)}</Avatar.Fallback>
+                <Avatar.Fallback>{chat?.chatName?.substring(0, 1)}</Avatar.Fallback>
               </Avatar.Root>
               <p class="text-left wrap-anywhere min-w-0 h-fit text-wrap">{chat.chatName}</p>
             </div>
@@ -625,7 +624,7 @@
           >
             <Avatar.Root>
               <Avatar.Image src={chat?.photoURL} alt={chat?.chatName} />
-              <Avatar.Fallback>{chat?.chatName.substring(0, 1)}</Avatar.Fallback>
+              <Avatar.Fallback>{chat?.chatName?.substring(0, 1)}</Avatar.Fallback>
             </Avatar.Root>
             <p>{chat.chatName}</p>
           </Button>
