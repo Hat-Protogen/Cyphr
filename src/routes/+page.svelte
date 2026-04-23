@@ -1,5 +1,5 @@
 <script lang="ts">
-//#region IMPORTS
+  //#region IMPORTS
   // Svelte components
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import * as Avatar from "$lib/components/ui/avatar/index.js";
@@ -73,9 +73,8 @@
       if (mode === "login") {
         await signInWithEmailAndPassword(auth, email, password);
         getUserData();
-
       } else {
-        if(password == passwordConfirm){
+        if (password == passwordConfirm) {
           await createUserWithEmailAndPassword(auth, email, password);
           // CREATE DOC, SET DETAILS
           // GIVE A TEMP USERNAME
@@ -87,11 +86,11 @@
             return;
           } else {
             await setDoc(doc(db, "Accounts", `${user?.uid}`), {
-            displayName: email.split("@")[0],
-            friendUIDs: [],
-            pfpURL: "",
-            username: email.split("@")[0],
-          });
+              displayName: email.split("@")[0],
+              friendUIDs: [],
+              pfpURL: "",
+              username: email.split("@")[0],
+            });
           }
         } else {
           // Spawn passwords are not the same
@@ -99,7 +98,7 @@
         }
       }
     } catch {
-      console.log("Invalid credentials");
+      toast("Invalid credentials");
     }
   }
 
@@ -122,7 +121,7 @@
         pfpURL: user?.photoURL,
         username: `${user?.email?.split("@")[0]}`,
       });
-    };
+    }
   }
 
   // Logs the user out
@@ -130,20 +129,14 @@
     await signOut(auth);
   }
 
-  async function changeDisplay(){
+  async function changeDisplay() {}
 
-  }
+  async function changeUsername() {}
 
-  async function changeUsername(){
-
-  }
-
-  async function changePfp(){
-    
-  }
-
+  async function changePfp() {}
 
   onMount(async () => {
+    console.clear();
     if (user !== null) {
       await getUserData();
     }
@@ -174,10 +167,11 @@
   //#endregion
 
   // Little wait function
-  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  const wait = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
 
   type Chat = {
-    allowedUIDs: Array<String>;
+    allowedUIDs: Array<string>;
     chatName: string;
     docId: any;
     photoURL: string;
@@ -197,7 +191,6 @@
   let gcList: Array<Chat> = $state([]);
   let dmList: Array<Chat> = $state([]);
 
-
   async function loadgChats() {
     let gcCollection = collection(db, "Group Chats");
     let gchatsSnapshot = await getDocs(gcCollection);
@@ -208,7 +201,7 @@
           docId: doc.id,
           chatCollection: "Group Chats",
           ...doc.data(),
-        }) as Chat
+        }) as Chat,
     );
 
     // Removes chats that the user isn't in !!!! VERY INSECURE !!!!
@@ -217,7 +210,7 @@
       (chat) => chat.allowedUIDs.indexOf(`${user?.uid}`) >= 0,
     );
 
-    console.log(gcList);
+    $state.snapshot(gcList);
   }
 
   async function loadDmChats() {
@@ -241,10 +234,12 @@
   }
 
   let messages: Array<Message> = $state([]);
+  // Some details of the current chat to be used by other functions or parts
   let currentChatDetails = $state({
     name: "",
     photo: "",
-    users: [],
+    users: [""],
+    docid: "",
   });
 
   let messagesQuery: any = $state([]);
@@ -252,18 +247,25 @@
 
   let cachedUsers: any = $state([]);
   let usersInChat: any = $state([]);
-  let cachedMessages: any = $state([undefined]);
+  let cachedMessages: any = $state([]);
 
   async function openChat(chatOpened: Chat) {
     // For loop through cache, checking doc ids, if one matches, use the next index for the messages in that chat
-    // close previous listener
+    // close previous listener??
+
+    currentChatDetails.name = chatOpened.chatName;
+    currentChatDetails.photo = chatOpened.photoURL;
+    currentChatDetails.docid = chatOpened.docId;
+    currentChatDetails.users = chatOpened.allowedUIDs;
+    messagesRef = chatOpened;
+
+    console.log("Opened " + currentChatDetails.docid);
+    console.log($state.snapshot(cachedMessages));
     let loaded = false;
     usersInChat = chatOpened.allowedUIDs;
-    for(var i = 0; i < cachedMessages; i+= 2){
-      if(cachedMessages[i] == chatOpened.docId){
+    for (var i = 0; i < cachedMessages.length; i += 2) {
+      if (cachedMessages[i] == chatOpened.docId) {
         messages = cachedMessages[i + 1];
-        currentChatDetails.name = chatOpened.chatName;
-        currentChatDetails.photo = chatOpened.photoURL;
         console.log("LOADED CACHED MESSAGES");
         loaded = true;
 
@@ -271,64 +273,84 @@
         scroll.scrollToBottom();
       }
     }
-      
-    if(loaded){
+
+    if (loaded) {
       return;
     } else {
+      messages = [];
+      let usersInChat = chatOpened.allowedUIDs;
 
-    messages = [];
-    let usersInChat = chatOpened.allowedUIDs;
-    currentChatDetails.name = chatOpened.chatName;
-    currentChatDetails.photo = chatOpened.photoURL;
-    // Load the messages collection
-    // Should load only the first 20 messages
-    // let messagesDb = await getDocs(
-    //   query(
-    //     collection(db, chatOpened.chatCollection, chatOpened.docId, "messages"),
-    //     orderBy("timeStamp", "desc"),
-    //     limit(20),
-    //   ),
-    // );
-
-    for(var i = 0; i < usersInChat.length; i++){
-      if(cachedUsers.findIndex((obj: any) => obj.id === usersInChat[i]) == -1){
-        let userDoc = await getDoc(doc(db, "Accounts", `${usersInChat[i]}`));
-       if(userDoc.exists()){
-        let data = userDoc.data();
-        data.id = usersInChat[i];
-        cachedUsers.push(data);
-       }
-      }
-       
-    }
-
-    messagesRef = chatOpened;
-
-    // open listener
-    const unsub = onSnapshot(query(collection(db, chatOpened.chatCollection, chatOpened.docId, "messages"), orderBy("timeStamp", "desc"), limit(20),), async (snapshot) => {
-      messagesQuery = messagesQuery.concat(snapshot.docs);
-      snapshot.docChanges().forEach((change) => {
-        if (change.type === "added") {
-          messages.push(change.doc.data() as Message);
-          console.log("MESSAGE LOADED");
-          messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
-          for(var i = 0; i < cachedMessages; i+= 2){
-            if(cachedMessages[i] == chatOpened.docId){
-              cachedMessages[i + 1] = messages;
-            }
+      for (var i = 0; i < usersInChat.length; i++) {
+        if (
+          cachedUsers.findIndex((obj: any) => obj.id === usersInChat[i]) == -1
+        ) {
+          let userDoc = await getDoc(doc(db, "Accounts", `${usersInChat[i]}`));
+          if (userDoc.exists()) {
+            let data = userDoc.data();
+            data.id = usersInChat[i];
+            cachedUsers.push(data);
           }
-          scroll.scrollToBottom();
         }
-      });
-    });
+      }
 
-    messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
+      // open listener
+      const unsub = onSnapshot(
+        // Query for what it wants to load
+        query(
+          collection(
+            db,
+            chatOpened.chatCollection,
+            chatOpened.docId,
+            "messages",
+          ),
+          orderBy("timeStamp", "desc"),
+          limit(20),
+        ),
+        async (snapshot) => {
+          messagesQuery = messagesQuery.concat(snapshot.docs);
+          // What it will do every time a new thing is added to that query
+          snapshot.docChanges().forEach((change) => {
+            // Need to make sure the changes are from the CURRENT DOC to add
+            // Somehow give each snapshot an ID
+            if (
+              change.type === "added" &&
+              chatOpened.docId == currentChatDetails.docid
+            ) {
+              messages.push(change.doc.data() as Message);
+              console.log("MESSAGE LOADED");
+              messages.sort(
+                (a, b) => a.timeStamp.seconds - b.timeStamp.seconds,
+              );
+              for (var i = 0; i < cachedMessages.length; i += 2) {
+                if (cachedMessages[i] == chatOpened.docId) {
+                  cachedMessages[i + 1] = messages;
+                }
+              }
+              scroll.scrollToBottom();
+              // Even if the chat isn't open, it'll add it to that chats cache
+              // LATER - HIGHLIGHT THE CHAT BECAUSE IT HAS UNREAD MESSAGES
+            } else if (chatOpened.docId != currentChatDetails.docid) {
+              let newMessage = change.doc.data() as Message;
+              for (var i = 0; i < cachedMessages.length; i += 2) {
+                if (cachedMessages[i] == chatOpened.docId) {
+                  cachedMessages[i + 1].push(newMessage);
+                  console.log(
+                    "Added new message to cache for: " + chatOpened.docId,
+                  );
+                }
+              }
+            }
+          });
+        },
+      );
 
-    await wait(200);
-    scroll.scrollToBottom();
+      messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
 
-    cachedMessages.push(chatOpened.docId);
-    cachedMessages.push(messages);
+      await wait(200);
+      scroll.scrollToBottom();
+
+      cachedMessages.push(chatOpened.docId);
+      cachedMessages.push(messages);
     }
   }
 
@@ -348,7 +370,6 @@
 
   // Loads more chats when the user scrolls up
   async function loadMoreMessages() {
-    let oldHeight = el?.scrollHeight;
     let lastMessage = await messagesQuery[messagesQuery.length - 1];
     let newMessages = await getDocs(
       query(
@@ -374,12 +395,19 @@
 
     for (var i = 0; i < messagesToAdd.length; i++) {
       messages.push(messagesToAdd[i]);
+      console.log("MESSAGE LOADED FROM SCROLL");
     }
 
-    
     messagesQuery = await messagesQuery.concat(newMessages.docs);
 
     messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
+
+    // Adds the new messages to the cache
+    for (var i = 0; i < cachedMessages.length; i += 2) {
+      if (cachedMessages[i] == currentChatDetails.docid) {
+        cachedMessages[i + 1] = messages;
+      }
+    }
   }
 
   // Converts UNIX timestamps to actual readable dates
@@ -405,11 +433,11 @@
     return stamp;
   }
 
-   let newChatName = $state();
-   let newChatPhoto = $state();
+  let newChatName = $state();
+  let newChatPhoto = $state();
   // Creates a new chat
   async function newChat(chatCollection: "DMs" | "Group Chats") {
-    if(newChatPhoto == undefined){
+    if (newChatPhoto == undefined) {
       newChatPhoto = "";
     }
     let newChatRef = await addDoc(collection(db, chatCollection), {
@@ -425,62 +453,48 @@
       timeStamp: stamp,
       uid: user?.uid,
     });
+
+    newChatName = "";
+    toast("Created new chat");
     console.log("Chat created");
 
     loadgChats();
     loadDmChats();
   }
 
-  async function deleteChat(){
+  async function deleteChat() {}
 
-  }
+  async function changeOwner() {}
 
-  async function changeOwner(){
-    
-  }
+  async function addMember() {}
 
-  async function addMember(){
-    
-  }
+  async function changeName() {}
 
-  async function changeName(){
-    
-  }
-
-  async function changePhoto(){
-    
-  }
+  async function changePhoto() {}
 
   // Sends a message in the current chat
   async function sendMessage() {
-    // chatCollection: "DMs" | "Group Chats",
-    // chatDoc: string,
-    // collection(db, chatCollection, chatDoc, "messages")
-    if(formMessage.trim() != ""){
+    if (formMessage.trim() != "") {
       let stamp = await createCurrentTimestamp();
-      let docRef = await addDoc(collection(
+      let docRef = await addDoc(
+        collection(
           db,
           messagesRef.chatCollection,
           messagesRef.docId,
           "messages",
-        ), {
-      message: formMessage,
-      timeStamp: stamp,
-      uid: user?.uid,
-    });
+        ),
+        {
+          message: formMessage,
+          timeStamp: stamp,
+          uid: user?.uid,
+        },
+      );
 
-    // messages.push({
-    //   message: formMessage,
-    //   timeStamp: stamp,
-    //   uid: user?.uid,
-    //   docName: docRef.id,
-    // } as Message);
+      formMessage = "";
 
-    formMessage = "";
-
-    document.getElementById("inputFocus")?.focus();
-    await wait(30);
-    scroll.scrollToBottom();
+      document.getElementById("inputFocus")?.focus();
+      await wait(30);
+      scroll.scrollToBottom();
     }
 
     document.getElementById("inputFocus")?.focus();
@@ -560,10 +574,11 @@
     <div class="h-dvh w-120 border p-4 overflow-y-scroll">
       <!-- USER -->
       <div class="flex gap-2 items-center">
-      <!-- MAKE THE USER A BUTTON SO THEY CAN EDIT THEIR DETAILS -->
+        <!-- MAKE THE USER A BUTTON SO THEY CAN EDIT THEIR DETAILS -->
         <Avatar.Root>
           <Avatar.Image src={user?.photoURL} alt={user.displayName} />
-          <Avatar.Fallback>{user?.displayName?.substring(0, 1)}</Avatar.Fallback>
+          <Avatar.Fallback>{user?.displayName?.substring(0, 1)}</Avatar.Fallback
+          >
         </Avatar.Root>
         <p>{userDisplayName}</p>
         <p class=" text-gray-500">({username})</p>
@@ -584,35 +599,51 @@
             <div class="flex place-items-start items-center w-full gap-3">
               <Avatar.Root>
                 <Avatar.Image src={chat?.photoURL} alt={chat?.chatName} />
-                <Avatar.Fallback>{chat?.chatName?.substring(0, 1)}</Avatar.Fallback>
+                <Avatar.Fallback
+                  >{chat?.chatName?.substring(0, 1)}</Avatar.Fallback
+                >
               </Avatar.Root>
-              <p class="text-left wrap-anywhere min-w-0 h-fit text-wrap">{chat.chatName}</p>
+              <p class="text-left wrap-anywhere min-w-0 h-fit text-wrap">
+                {chat.chatName}
+              </p>
             </div>
           </Button>
         </div>
       {/each}
       <Dialog.Root>
-        <Dialog.Trigger class="w-full"><Button
-          class="flex align-middle w-full" type="button">+</Button
-        ></Dialog.Trigger>
+        <Dialog.Trigger class="w-full"
+          ><Button class="flex align-middle w-full" type="button">+</Button
+          ></Dialog.Trigger
+        >
         <Dialog.Content>
           <form onsubmit={() => newChat("Group Chats")}>
-          <Dialog.Header class="flex flex-col gap-2">
-            <Dialog.Title>Create new chat</Dialog.Title>
-            <Dialog.Description class="flex flex-col gap-2">
-              <Input type="chatName" class="" bind:value={newChatName} placeholder="Chat name"/>
-              <Input type="url" class="" bind:value={newChatPhoto} placeholder="Chat photo url (space for none)"/>
-              <div class="flex flex-row justify-between w-full">
-                <Dialog.Close><Button type="submit" class="h-15">Create chat</Button></Dialog.Close>
-                <Dialog.Close>Cancel</Dialog.Close>
-              </div>
-              
-            </Dialog.Description>
-          </Dialog.Header>
-      </form>
+            <Dialog.Header class="flex flex-col gap-2">
+              <Dialog.Title>Create new chat</Dialog.Title>
+              <Dialog.Description class="flex flex-col gap-2">
+                <Input
+                  type="chatName"
+                  class=""
+                  bind:value={newChatName}
+                  placeholder="Chat name"
+                />
+                <Input
+                  type="url"
+                  class=""
+                  bind:value={newChatPhoto}
+                  placeholder="Chat photo url (space for none)"
+                />
+                <div class="flex flex-row justify-between w-full">
+                  <Dialog.Close
+                    ><Button type="submit" class="h-15">Create chat</Button
+                    ></Dialog.Close
+                  >
+                  <Dialog.Close>Cancel</Dialog.Close>
+                </div>
+              </Dialog.Description>
+            </Dialog.Header>
+          </form>
         </Dialog.Content>
       </Dialog.Root>
-      
 
       <Separator class="mt-5 mb-2" />
       <p class="text-2xl">DMS</p>
@@ -624,7 +655,9 @@
           >
             <Avatar.Root>
               <Avatar.Image src={chat?.photoURL} alt={chat?.chatName} />
-              <Avatar.Fallback>{chat?.chatName?.substring(0, 1)}</Avatar.Fallback>
+              <Avatar.Fallback
+                >{chat?.chatName?.substring(0, 1)}</Avatar.Fallback
+              >
             </Avatar.Root>
             <p>{chat.chatName}</p>
           </Button>
@@ -659,46 +692,115 @@
       >
         {#each messages as message, i}
           {#if message.uid == user.uid}
-          <!-- Sets it to the right side if it was sent by the user -->
+            <!-- Sets it to the right side if it was sent by the user -->
             <div class="flex justify-end w-full">
-            <!-- Container for the entire message box -->
-              <div class="flex flex-col outline w-100 rounded-2xl p-2 items-end gap-1" in:fade|global={{ delay: i * 20, duration: 600 }} out:fade|global={{ delay: i * 10, duration: 400 }}>
-              <!-- Container for the top bar (timestamp, username, pfp, etc) -->
-                  <div class="flex gap-2 items-center self-end justify-between w-full">
-                    <p class="text-gray-500 text-xs">{timestampToDate(message?.timeStamp)}</p>
-                    <div class="flex gap-2 items-center">
-                      <p class="text-sm">{cachedUsers[cachedUsers.findIndex((obj: any) => obj.id === message?.uid)].displayName}</p>
-                      <p class="text-gray-500 text-xs">@{cachedUsers[cachedUsers.findIndex((obj: any) => obj.id === message?.uid)].username}</p>
-                      <Avatar.Root class="scale-75">
-                        <Avatar.Image src={user.photoURL} alt={user.displayName} />
-                        <Avatar.Fallback>{user.displayName?.substring(0, 1)}</Avatar.Fallback>
-                      </Avatar.Root>
-                    </div>
+              <!-- Container for the entire message box -->
+              <div
+                class="flex flex-col outline w-100 rounded-2xl p-2 items-end gap-1"
+                in:fade|global={{ delay: i * 20, duration: 600 }}
+                out:fade|global={{ delay: i * 10, duration: 400 }}
+              >
+                <!-- Container for the top bar (timestamp, username, pfp, etc) -->
+                <div
+                  class="flex gap-2 items-center self-end justify-between w-full"
+                >
+                  <p class="text-gray-500 text-xs">
+                    {timestampToDate(message?.timeStamp)}
+                  </p>
+                  <div class="flex gap-2 items-center">
+                    <p class="text-sm">
+                      {cachedUsers[
+                        cachedUsers.findIndex(
+                          (obj: any) => obj.id === message?.uid,
+                        )
+                      ].displayName}
+                    </p>
+                    <p class="text-gray-500 text-xs">
+                      @{cachedUsers[
+                        cachedUsers.findIndex(
+                          (obj: any) => obj.id === message?.uid,
+                        )
+                      ].username}
+                    </p>
+                    <Avatar.Root class="scale-75">
+                      <Avatar.Image
+                        src={user.photoURL}
+                        alt={user.displayName}
+                      />
+                      <Avatar.Fallback
+                        >{user.displayName?.substring(0, 1)}</Avatar.Fallback
+                      >
+                    </Avatar.Root>
                   </div>
-                  <!-- Actual message -->
-                  <p class="self-start font-bold text-left wrap-break-word max-w-full">{message?.message}</p>
-            
+                </div>
+                <!-- Actual message -->
+                <p
+                  class="self-start font-bold text-left wrap-break-word max-w-full"
+                >
+                  {message?.message}
+                </p>
               </div>
             </div>
           {:else}
-          <!-- Sets it to the left side if it was not sent by the user -->
+            <!-- Sets it to the left side if it was not sent by the user -->
             <div class="flex justify-start w-full">
               <!-- Container for the entire message box -->
-              <div class="flex flex-col outline w-100 rounded-2xl p-2 items-start gap-1" in:fade|global={{ delay: i * 20, duration: 600 }} out:fade|global={{ delay: i * 10, duration: 400 }}>
+              <div
+                class="flex flex-col outline w-100 rounded-2xl p-2 items-start gap-1"
+                in:fade|global={{ delay: i * 20, duration: 600 }}
+                out:fade|global={{ delay: i * 10, duration: 400 }}
+              >
                 <!-- Container for the top bar (timestamp, username, pfp, etc) -->
-                  <div class="flex gap-2 items-center self-start justify-between w-full">
-                    <div class="flex gap-2 items-center">
-                      <p class="text-sm">{cachedUsers[cachedUsers.findIndex((obj: any) => obj.id === message?.uid)].displayName}</p>
-                      <p class="text-gray-500 text-xs">@{cachedUsers[cachedUsers.findIndex((obj: any) => obj.id === message?.uid)].username}</p>
-                      <Avatar.Root class="scale-75">
-                        <Avatar.Image src={cachedUsers[cachedUsers.findIndex((obj: any) => obj.id === message?.uid)].photoURL} alt={cachedUsers[cachedUsers.findIndex((obj: any) => obj.id === message?.uid)].displayName} />
-                        <Avatar.Fallback>{cachedUsers[cachedUsers.findIndex((obj: any) => obj.id === message?.uid)].displayName?.substring(0, 1)}</Avatar.Fallback>
-                      </Avatar.Root>
-                    </div>
-                    <p class="text-gray-500 text-xs">{timestampToDate(message?.timeStamp)}</p>
+                <div
+                  class="flex gap-2 items-center self-start justify-between w-full"
+                >
+                  <div class="flex gap-2 items-center">
+                    <p class="text-sm">
+                      {cachedUsers[
+                        cachedUsers.findIndex(
+                          (obj: any) => obj.id === message?.uid,
+                        )
+                      ].displayName}
+                    </p>
+                    <p class="text-gray-500 text-xs">
+                      @{cachedUsers[
+                        cachedUsers.findIndex(
+                          (obj: any) => obj.id === message?.uid,
+                        )
+                      ].username}
+                    </p>
+                    <Avatar.Root class="scale-75">
+                      <Avatar.Image
+                        src={cachedUsers[
+                          cachedUsers.findIndex(
+                            (obj: any) => obj.id === message?.uid,
+                          )
+                        ].photoURL}
+                        alt={cachedUsers[
+                          cachedUsers.findIndex(
+                            (obj: any) => obj.id === message?.uid,
+                          )
+                        ].displayName}
+                      />
+                      <Avatar.Fallback
+                        >{cachedUsers[
+                          cachedUsers.findIndex(
+                            (obj: any) => obj.id === message?.uid,
+                          )
+                        ].displayName?.substring(0, 1)}</Avatar.Fallback
+                      >
+                    </Avatar.Root>
                   </div>
-                  <!-- Acutal message -->
-                  <p class="self-end font-bold text-right wrap-break-word max-w-full">{message?.message}</p>
+                  <p class="text-gray-500 text-xs">
+                    {timestampToDate(message?.timeStamp)}
+                  </p>
+                </div>
+                <!-- Acutal message -->
+                <p
+                  class="self-end font-bold text-right wrap-break-word max-w-full"
+                >
+                  {message?.message}
+                </p>
               </div>
             </div>
           {/if}
@@ -742,13 +844,9 @@
 
       <!-- USERS -->
       {#each usersInChat as user}
-      <div>
-
-      </div>
+        <div></div>
       {/each}
-      <div>
-
-      </div>
+      <div></div>
     </div>
   </div>
 {/if}
