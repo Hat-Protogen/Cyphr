@@ -3,10 +3,12 @@
   // Svelte components
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import * as Avatar from "$lib/components/ui/avatar/index.js";
+  import * as HoverCard from "$lib/components/ui/hover-card/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
   import { Separator } from "$lib/components/ui/separator/index.js";
   import { Input } from "$lib/components/ui/input/index.js";
   import { toast } from "svelte-sonner";
+  import { ScrollArea } from "$lib/components/ui/scroll-area/index.js";
 
   import { fade, slide } from "svelte/transition";
 
@@ -45,15 +47,16 @@
 
   import { onMount } from "svelte";
 
-  import SunIcon from "@lucide/svelte/icons/sun";
-  import MoonIcon from "@lucide/svelte/icons/moon";
-  import { systemPrefersMode, toggleMode } from "mode-watcher";
+  import {SunIcon, MoonIcon, Eye, EyeClosed, House, Users} from "@lucide/svelte";
+  import {systemPrefersMode, toggleMode } from "mode-watcher";
 
   import { ScrollState } from "runed";
   //#endregion
 
+  
+
   //#region USER LOGIN
-  let user: User | null = $state(null);
+  let user: User | null | undefined = $state(undefined);
 
   onAuthStateChanged(auth, (u) => {
     user = u;
@@ -63,42 +66,51 @@
   });
 
   let mode: "login" | "register" = $state("login");
+  let passwordShow = $state(false);
 
   let email = $state("");
   let password = $state("");
   let passwordConfirm = $state("");
+  const invalidChars = ["<", ">", ";", ":", "\'", "\"", "/", "\\", "[", "]", "|", " "];
 
-  async function handleSubmit() {
+  async function handlePasswordLogin() {
     try {
       if (mode === "login") {
         await signInWithEmailAndPassword(auth, email, password);
         getUserData();
       } else {
         if (password == passwordConfirm) {
-          await createUserWithEmailAndPassword(auth, email, password);
-          // CREATE DOC, SET DETAILS
-          // GIVE A TEMP USERNAME
-          // IF THEY DON'T HAVE AN ACCOUNT, CREATE ONE
-          const docRef = doc(db, "Accounts", `${user?.uid}`);
-          const docSnap = await getDoc(docRef);
+          if(!invalidChars.some(char => password.includes(char)) && !invalidChars.some(char => email.includes(char))){
+            await createUserWithEmailAndPassword(auth, email, password);
+            // CREATE DOC, SET DETAILS
+            // GIVE A TEMP USERNAME
+            // IF THEY DON'T HAVE AN ACCOUNT, CREATE ONE
+            const docRef = doc(db, "Accounts", `${user?.uid}`);
+            const docSnap = await getDoc(docRef);
 
-          if (docSnap.exists()) {
-            return;
+            if (docSnap.exists()) {
+              return;
+            } else {
+              await setDoc(doc(db, "Accounts", `${user?.uid}`), {
+                displayName: email.split("@")[0],
+                friendUIDs: [],
+                pfpURL: "",
+                username: email.split("@")[0],
+                inboundRequests: [],
+              });
+            }
           } else {
-            await setDoc(doc(db, "Accounts", `${user?.uid}`), {
-              displayName: email.split("@")[0],
-              friendUIDs: [],
-              pfpURL: "",
-              username: email.split("@")[0],
-            });
+            toast("Password/Email contain invalid characters! (< > ; : \' \" / \\ [ ] | )");
           }
+          
+          
         } else {
           // Spawn passwords are not the same
           toast("Passwords are not the same!");
         }
       }
     } catch {
-      toast("Invalid credentials");
+      toast("Invalid credentials or other error occurred");
     }
   }
 
@@ -120,6 +132,7 @@
         friendUIDs: [],
         pfpURL: user?.photoURL,
         username: `${user?.email?.split("@")[0]}`,
+        inboundRequests: [],
       });
     }
   }
@@ -135,12 +148,19 @@
 
   async function changePfp() {}
 
-  onMount(async () => {
-    console.clear();
-  });
-
   let userDisplayName = $state();
   let username = $state();
+
+  type databaseUser = {
+    displayName: string;
+    friendUIDs: Array<string>;
+    inboundRequests: Array<String>;
+    pfpUrl: string;
+    username: string;
+    uid: string;
+  }
+
+  let userData: databaseUser | undefined = $state()
 
   async function getUserData() {
     if (user !== null) {
@@ -149,6 +169,11 @@
         let snapshot = await getDoc(docRef);
 
         let data = snapshot.data();
+
+        userData = snapshot.data() as databaseUser;
+        // CREATE A LISTENER FOR THE USERS DATA AS IT CHANGES
+        // (SPECIFICALLY FOR INBOUND FRIEND REQUESTS)
+
         userDisplayName = data?.displayName;
         username = data?.username;
 
@@ -167,6 +192,24 @@
   const wait = (ms: number) =>
     new Promise((resolve) => setTimeout(resolve, ms));
 
+  let currentMoment: any = $state();
+  let isMobile = $state(false);
+
+  onMount(async () => {
+    console.clear();
+    // Checks if the user is on mobile
+    if(window.matchMedia("(any-hover:none)").matches){
+      isMobile = true;
+    } else {
+      isMobile = false;
+    }
+    // Increments every second
+    while(true){
+      await wait(1000);
+      currentMoment = Timestamp.now().seconds;
+    }
+  });
+
   type Chat = {
     allowedUIDs: Array<string>;
     chatName: string;
@@ -182,8 +225,6 @@
     timeStamp: Timestamp;
     docName: string;
   };
-
-  let formMessage: string = $state("");
 
   let gcList: Array<Chat> = $state([]);
   let dmList: Array<Chat> = $state([]);
@@ -230,6 +271,7 @@
     );
   }
 
+  // Messages of the current chat
   let messages: Array<Message> = $state([]);
   // Some details of the current chat to be used by other functions or parts
   let currentChatDetails = $state({
@@ -239,17 +281,27 @@
     docid: "",
   });
 
+  let centerPageMode: "friends" | "chat" | "home" = $state("home");
+
+  // Reference to the query that loaded the messages
   let messagesQuery: any = $state([]);
+
+  // Reference to the current messages collection
   let messagesRef: any = $state();
 
+  // CREATE A LISTENER FOR ALL OF THEM FOR WHEN THEIR OUTBOUND DATA CHANGES (NAME, USERNAME, BIO, ETC)
+  // "Cache" of all of the users interacted with
   let cachedUsers: any = $state([]);
+
+  // List of all of the users in the current chat
   let usersInChat: any = $state([]);
+
+  // "Cache" of all the messages in all of the opened chats
   let cachedMessages: any = $state([]);
 
   async function openChat(chatOpened: Chat) {
-    // For loop through cache, checking doc ids, if one matches, use the next index for the messages in that chat
-    // close previous listener??
-
+    // Sets some of the current details of the chat
+    centerPageMode = "chat";
     currentChatDetails.name = chatOpened.chatName;
     currentChatDetails.photo = chatOpened.photoURL;
     currentChatDetails.docid = chatOpened.docId;
@@ -306,7 +358,7 @@
         async (snapshot) => {
           messagesQuery = messagesQuery.concat(snapshot.docs);
           // What it will do every time a new thing is added to that query
-          snapshot.docChanges().forEach((change) => {
+          snapshot.docChanges().forEach(async (change) => {
             // Need to make sure the changes are from the CURRENT DOC to add
             // Somehow give each snapshot an ID
             if (
@@ -323,7 +375,11 @@
                   cachedMessages[i + 1] = messages;
                 }
               }
-              scroll.scrollToBottom();
+
+              if((((scroll.y / scroll.progress.y) * 100) - scroll.y) < 600){
+                await wait(200);
+                scroll.scrollToBottom();
+              }
               // Even if the chat isn't open, it'll add it to that chats cache
               // LATER - HIGHLIGHT THE CHAT BECAUSE IT HAS UNREAD MESSAGES
             } else if (chatOpened.docId != currentChatDetails.docid) {
@@ -338,20 +394,20 @@
               }
             }
           });
-        },
+        }
       );
 
       messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
 
-      await wait(200);
-      scroll.scrollToBottom();
-
       cachedMessages.push(chatOpened.docId);
       cachedMessages.push(messages);
+
+      await wait(400);
+      scroll.scrollToBottom();
     }
   }
 
-  // Defines the element that is watched for scrolling
+  // Defines the element that scroll controls go to (for forced scrolling)
   let el = $state<HTMLElement>();
 
   // Defines what happens when the user scrolls up
@@ -359,8 +415,11 @@
     element: () => el,
     behavior: "smooth",
     onScroll(e) {
+      let oldMax = ((scroll.y / scroll.progress.y) * 100);
       if (scroll.arrived.top) {
         loadMoreMessages();
+        let newMax = ((scroll.y / scroll.progress.y) * 100);
+        scroll.scrollTo(undefined, (oldMax - newMax));
       }
     },
   });
@@ -412,13 +471,11 @@
     // new Date(stamp.seconds * 1000)
     let date = stamp.toDate();
     let dateString = date.toLocaleString("en-US", {
-      year: "numeric",
       month: "long",
       day: "numeric",
       hour: "numeric",
       minute: "numeric",
       second: "numeric",
-      timeZoneName: "short",
     });
     return dateString;
   }
@@ -430,8 +487,10 @@
     return stamp;
   }
 
+  // What will become the new chat's name and photo
   let newChatName = $state();
   let newChatPhoto = $state();
+
   // Creates a new chat
   async function newChat(chatCollection: "DMs" | "Group Chats") {
     if (newChatPhoto == undefined) {
@@ -475,6 +534,8 @@
   // Changes the current chat's photo
   async function changeChatPhoto() {}
 
+  // The message just sent by the user
+  let formMessage: string = $state("");
   // Sends a message in the current chat
   async function sendMessage() {
     if (formMessage.trim() != "") {
@@ -503,11 +564,31 @@
     document.getElementById("inputFocus")?.focus();
   }
 
+  // ID of the message being edited
   let editingMessage = $state();
+  // What will become the new message
   let editedMessageContent = $state();
-  // Edit message
+
+  // Edit a message
   async function editMessage(){
 
+  }
+
+  // Converts time to different units to be used for the relative counter
+  function convertTime(inputTimestamp: Timestamp){
+    let seconds = currentMoment - inputTimestamp.seconds;
+    let minutes = Math.round(seconds / 60);
+    let hours = Math.round(minutes / 60); 
+    let days = Math.round(hours / 24);
+    let years = Math.round(days / 365);
+
+    return {
+      seconds: seconds,
+      minutes: minutes,
+      hours: hours,
+      days: days,
+      years: years,
+    }
   }
 </script>
 
@@ -523,359 +604,467 @@
   <!-- Default icon -->
     <link rel="icon" href={"https://lh3.googleusercontent.com/a/ACg8ocJeGEy72RSZoqN7K8gtWT3N_3A6QnFg5zmSPbmje-YfxpB7mr8=s96-c"}/>
   {/if}
-  
+
+  <!-- Sets the content security policy, another layer against XSS attacks and data injection -->
+  <meta http-equiv = "content-security-policy"/>
 </svelte:head>
 
-
-
-<!-- LOGGED OUT -->
-{#if user === null}
-  <div class="flex justify-between" in:fade={{duration: 400}}  out:fade={{duration: 400}}>
-    <!-- Stuff on the left -->
-    <div class="flex w-1/2 justify-center mt-50">
-      <h1 class="text-5xl">Welcome to Cyphr!</h1>
-    </div>
-    <!-- Login on the right -->
-    <div class="flex flex-col m-50 items-center">
-      <h1 class="text-5xl mb-5">
-        {mode === "login" ? "Login" : "Create An Account"}
-      </h1>
-      <div class="flex flex-col w-110 border rounded-lg p-2 h-100 gap-8">
-        <input
-          type="email"
-          placeholder="Email"
-          bind:value={email}
-          class="input border-2 w-full rounded-lg h-10"
-        />
-
-        <input
-          type="password"
-          placeholder="Password"
-          bind:value={password}
-          class="input border-2 w-full rounded-lg h-10"
-        />
-        {#if mode !== "login"}
+<!-- PC LAYOUT -->
+{#if !isMobile}
+  <!-- LOGGED OUT -->
+  {#if user === null}
+    <div class="flex justify-between" in:fade={{duration: 400}} out:fade={{duration: 400}}>
+      <!-- Stuff on the left -->
+      <div class="flex w-1/2 justify-center mt-50">
+        <h1 class="text-5xl">Welcome to Cyphr!</h1>
+      </div>
+      <!-- Login on the right -->
+      <div class="flex flex-col m-50 items-center">
+        <h1 class="text-5xl mb-5">
+          {mode === "login" ? "Login" : "Create An Account"}
+        </h1>
+        <div class="flex flex-col w-110 border rounded-lg p-2 h-100 gap-8">
           <input
-            type="password"
-            placeholder="Confirm password"
-            bind:value={passwordConfirm}
+            type="email"
+            placeholder="Email"
+            bind:value={email}
             class="input border-2 w-full rounded-lg h-10"
           />
-        {/if}
 
-        <Button
-          variant="outline"
-          onclick={handleSubmit}
-          class="btn w-full h-10"
-        >
-          {mode === "login" ? "Sign In" : "Create Account"}
-        </Button>
+          <div class="flex gap-2 w-full items-center">
+          {#if !passwordShow}
+          <input
+            id="pwd"
+            type="password"
+            autocomplete="off"
+            placeholder="Password"
+            bind:value={password}
+            class="input border-2 w-full rounded-lg h-10"
+          />
+          <label for="pwdcheck" class="flex"><EyeClosed />
+            <input class="hidden"  id="pwdcheck" type="checkbox" bind:checked={passwordShow}>
+          </label>
+          {:else}
+            <input
+              id="pwd"
+              type="text"
+              autocomplete="off"
+              placeholder="Password"
+              bind:value={password}
+              class="input border-2 w-full rounded-lg h-10"
+            />
+            <label for="pwdcheck" class="flex"><Eye />
+              <input class="hidden"  id="pwdcheck" type="checkbox" bind:checked={passwordShow}>
+            </label>
+          {/if}
+            
+          </div>
+          
+          {#if mode !== "login"}
+            <input
+              type="password"
+              placeholder="Confirm password"
+              bind:value={passwordConfirm}
+              class="input border-2 w-full rounded-lg h-10"
+            />
+          {/if}
 
-        <div class="flex w-full justify-between">
           <Button
             variant="outline"
-            class="text-sm text-muted-foreground underline h-10"
-            onclick={() => (mode = mode === "login" ? "register" : "login")}
+            onclick={handlePasswordLogin}
+            class="btn w-full h-10"
           >
-            {mode === "login"
-              ? "Need an account? Create one"
-              : "Already have an account? Sign in"}
+            {mode === "login" ? "Sign In" : "Create Account"}
           </Button>
-          <Button
-            variant="outline"
-            onclick={handleGoogleSignIn}
-            class="border rounded-md py-2 hover:bg-muted transition h-10"
-          >
-            Continue with Google
-          </Button>
+
+          <div class="flex w-full justify-between">
+            <Button
+              variant="outline"
+              class="text-sm text-muted-foreground underline h-10"
+              onclick={() => (mode = mode === "login" ? "register" : "login")}
+            >
+              {mode === "login"
+                ? "Need an account? Create one"
+                : "Already have an account? Sign in"}
+            </Button>
+            <Button
+              variant="outline"
+              onclick={handleGoogleSignIn}
+              class="border rounded-md py-2 hover:bg-muted transition h-10"
+            >
+              Continue with Google
+            </Button>
+          </div>
         </div>
       </div>
     </div>
-  </div>
 
   <!-- LOGGED IN -->
-{:else}
-  <!-- WHOLE PAGE DIV -->
-  <div class="flex w-full h-dvh justify-between" in:fade={{duration: 600}} out:fade={{duration: 200}}>
-    <!-- LEFT SIDEBAR -->
-    <div class="h-dvh w-120 border p-4 overflow-y-scroll">
-      <!-- USER -->
-      <div class="flex gap-2 items-center">
-        <!-- MAKE THE USER A BUTTON SO THEY CAN EDIT THEIR DETAILS -->
-        <Avatar.Root>
-          <Avatar.Image src={user?.photoURL} alt={user.displayName} />
-          <Avatar.Fallback>{user?.displayName?.substring(0, 1)}</Avatar.Fallback
-          >
-        </Avatar.Root>
-        <p>{userDisplayName}</p>
-        <p class=" text-gray-500">({username})</p>
-      </div>
-      <p>UID: {user?.uid}</p>
-      <p>Email: {user?.email}</p>
-      <p>Name: {user?.displayName}</p>
-      <p>Display name from database: {userDisplayName}</p>
+  {:else if user != undefined}
+    <!-- WHOLE PAGE DIV -->
+    <div class="flex w-full h-dvh justify-between" in:fade={{duration: 600}} out:fade={{duration: 200}}>
+      <!-- LEFT SIDEBAR -->
+      <ScrollArea class="h-dvh w-120 min-w-fit border p-4">
+        <!-- USER -->
+        <div class="flex gap-2 items-center">
+          <!-- MAKE THE USER A BUTTON SO THEY CAN EDIT THEIR DETAILS -->
+          <Avatar.Root>
+            <Avatar.Image src={user?.photoURL} alt={user.displayName} />
+            <Avatar.Fallback>{user?.displayName?.substring(0, 1)}</Avatar.Fallback
+            >
+          </Avatar.Root>
+          <p>{userDisplayName}</p>
+          <p class=" text-gray-500">({username})</p>
+        </div>
+        <p class="text-nowrap">UID: {user?.uid}</p>
+        <p>Email: {user?.email}</p>
+        <p>Name: {user?.displayName}</p>
+        <p>Display name from database: {userDisplayName}</p>
 
-      <Separator class="mt-5 mb-2" />
-      <p class="text-2xl">GROUP CHATS</p>
-      {#each gcList as chat}
-        <div>
-          <Button
-            class="flex outline p-2 min-h-12 h-auto w-full bg-input" variant="outline"
-            onclick={() => openChat(chat)}
+        <Separator class="mt-5 mb-5" />
+        <Button class="w-full h-10" onclick={() => centerPageMode = "home"}><House />Home</Button>
+        <Separator class="mt-5 mb-5" />
+        <Button class="w-full h-10" onclick={() => centerPageMode = "friends"}><Users />Friends</Button>
+        <Separator class="mt-5 mb-5" />
+        <p class="text-2xl">GROUP CHATS</p>
+        {#each gcList as chat}
+          <div>
+          <!-- If the chat is currently selected, change color -->
+          {#if currentChatDetails.docid == chat.docId}
+            <Button
+              class="flex p-2 min-h-12 h-auto w-full bg-ring" variant="default"
+              onclick={() => openChat(chat)}
+            >
+              <div class="flex place-items-start items-center w-full gap-3">
+                <Avatar.Root>
+                  <Avatar.Image src={chat?.photoURL} alt={chat?.chatName} />
+                  <Avatar.Fallback
+                    >{chat?.chatName?.substring(0, 1)}</Avatar.Fallback
+                  >
+                </Avatar.Root>
+                <p class="text-left wrap-anywhere min-w-0 h-fit text-wrap text-sidebar-accent-foreground">
+                  {chat.chatName}
+                </p>
+              </div>
+            </Button>
+          {:else}
+            <Button
+              class="flex p-2 min-h-12 h-auto w-full bg-input" variant="outline"
+              onclick={() => openChat(chat)}
+            >
+              <div class="flex place-items-start items-center w-full gap-3">
+                <Avatar.Root>
+                  <Avatar.Image src={chat?.photoURL} alt={chat?.chatName} />
+                  <Avatar.Fallback
+                    >{chat?.chatName?.substring(0, 1)}</Avatar.Fallback
+                  >
+                </Avatar.Root>
+                <p class="text-left wrap-anywhere min-w-0 h-fit text-wrap text-sidebar-accent-foreground">
+                  {chat.chatName}
+                </p>
+              </div>
+            </Button>
+          {/if}
+          </div>
+        {/each}
+        <Dialog.Root>
+          <Dialog.Trigger class="w-full"
+            ><Button class="flex align-middle w-full" type="button">+</Button
+            ></Dialog.Trigger
           >
-            <div class="flex place-items-start items-center w-full gap-3">
+          <Dialog.Content>
+            <form onsubmit={() => newChat("Group Chats")}>
+              <Dialog.Header class="flex flex-col gap-2">
+                <Dialog.Title>Create new chat</Dialog.Title>
+                <Dialog.Description class="flex flex-col gap-2">
+                  <Input
+                    type="chatName"
+                    class=""
+                    bind:value={newChatName}
+                    placeholder="Chat name"
+                  />
+                  <Input
+                    type="url"
+                    class=""
+                    bind:value={newChatPhoto}
+                    placeholder="Chat photo url (space for none)"
+                  />
+                  <div class="flex flex-row justify-between w-full">
+                    <Dialog.Close
+                      ><Button type="submit" class="h-15">Create chat</Button
+                      ></Dialog.Close
+                    >
+                    <Dialog.Close>Cancel</Dialog.Close>
+                  </div>
+                </Dialog.Description>
+              </Dialog.Header>
+            </form>
+          </Dialog.Content>
+        </Dialog.Root>
+
+        <Separator class="mt-5 mb-2" />
+        <p class="text-2xl">DMS - WIP</p>
+        {#each dmList as chat}
+          <div>
+            <Button
+              class="flex gap-3 items-center outline p-2 h-12 w-full"
+              onclick={() => openChat(chat)}
+            >
               <Avatar.Root>
                 <Avatar.Image src={chat?.photoURL} alt={chat?.chatName} />
                 <Avatar.Fallback
                   >{chat?.chatName?.substring(0, 1)}</Avatar.Fallback
                 >
               </Avatar.Root>
-              <p class="text-left wrap-anywhere min-w-0 h-fit text-wrap text-sidebar-accent-foreground">
-                {chat.chatName}
-              </p>
-            </div>
-          </Button>
-        </div>
-      {/each}
-      <Dialog.Root>
-        <Dialog.Trigger class="w-full"
-          ><Button class="flex align-middle w-full" type="button">+</Button
-          ></Dialog.Trigger
-        >
-        <Dialog.Content>
-          <form onsubmit={() => newChat("Group Chats")}>
-            <Dialog.Header class="flex flex-col gap-2">
-              <Dialog.Title>Create new chat</Dialog.Title>
-              <Dialog.Description class="flex flex-col gap-2">
-                <Input
-                  type="chatName"
-                  class=""
-                  bind:value={newChatName}
-                  placeholder="Chat name"
-                />
-                <Input
-                  type="url"
-                  class=""
-                  bind:value={newChatPhoto}
-                  placeholder="Chat photo url (space for none)"
-                />
-                <div class="flex flex-row justify-between w-full">
-                  <Dialog.Close
-                    ><Button type="submit" class="h-15">Create chat</Button
-                    ></Dialog.Close
-                  >
-                  <Dialog.Close>Cancel</Dialog.Close>
-                </div>
-              </Dialog.Description>
-            </Dialog.Header>
-          </form>
-        </Dialog.Content>
-      </Dialog.Root>
-
-      <Separator class="mt-5 mb-2" />
-      <p class="text-2xl">DMS - WIP</p>
-      {#each dmList as chat}
-        <div>
-          <Button
-            class="flex gap-3 items-center outline p-2 h-12 w-full"
-            onclick={() => openChat(chat)}
-          >
-            <Avatar.Root>
-              <Avatar.Image src={chat?.photoURL} alt={chat?.chatName} />
-              <Avatar.Fallback
-                >{chat?.chatName?.substring(0, 1)}</Avatar.Fallback
-              >
-            </Avatar.Root>
-            <p>{chat.chatName}</p>
-          </Button>
-        </div>
-      {/each}
-      <!-- <Button class="flex align-middle w-full" onclick={() => newChat("DMs")}
-        >+</Button
-      > -->
-    </div>
-    <!-- CENTER PAGE -->
-    <div class="flex flex-col min-h-lvh border w-full">
-      <!-- Top bar -->
-      <div class="flex items-center w-full min-h-15 h-auto p-2 border gap-4">
-        <Avatar.Root class="ml-4">
-          <Avatar.Image
-            src={currentChatDetails.photo}
-            alt={currentChatDetails.name}
-          />
-          <Avatar.Fallback
-            >{currentChatDetails.name.substring(0, 1)}</Avatar.Fallback
-          >
-        </Avatar.Root>
-
-        <p class="text-2xl text-wrap m-4 wrap-anywhere">
-          {currentChatDetails.name}
-        </p>
-      </div>
-      <!-- Center content -->
-      <div
-        class="flex flex-col p-4 h-full overflow-y-auto scroll-smooth"
-        bind:this={el}
-      >
-        {#each messages as message, i}
-          {#if message.uid == user.uid}
-            <!-- Sets it to the right side if it was sent by the user -->
-            <div class="flex justify-end w-full">
-              <!-- Container for the entire message box -->
-              <div
-                class="flex flex-col outline w-100 rounded-2xl p-2 items-end gap-1"
-                in:fade|global={{ delay: i * 20, duration: 600 }}
-                out:fade|global={{ delay: i * 10, duration: 400 }}
-              >
-                <!-- Container for the top bar (timestamp, username, pfp, etc) -->
-                <div
-                  class="flex gap-2 items-center self-end justify-between w-full"
-                >
-                  <p class="text-gray-500 text-xs">
-                    {timestampToDate(message?.timeStamp)}
-                  </p>
-                  <div class="flex gap-2 items-center">
-                    <p class="text-sm">
-                      {cachedUsers[
-                        cachedUsers.findIndex(
-                          (obj: any) => obj.id === message?.uid,
-                        )
-                      ].displayName}
-                    </p>
-                    <p class="text-gray-500 text-xs">
-                      @{cachedUsers[
-                        cachedUsers.findIndex(
-                          (obj: any) => obj.id === message?.uid,
-                        )
-                      ].username}
-                    </p>
-                    <Avatar.Root class="scale-75">
-                      <Avatar.Image
-                        src={user.photoURL}
-                        alt={user.displayName}
-                      />
-                      <Avatar.Fallback
-                        >{user.displayName?.substring(0, 1)}</Avatar.Fallback
-                      >
-                    </Avatar.Root>
-                  </div>
-                </div>
-                <!-- Actual message -->
-                <p
-                  class="self-start font-bold text-left wrap-break-word max-w-full"
-                >
-                  {message?.message}
-                </p>
-              </div>
-            </div>
-          {:else}
-            <!-- Sets it to the left side if it was not sent by the user -->
-            <div class="flex justify-start w-full">
-              <!-- Container for the entire message box -->
-              <div
-                class="flex flex-col outline w-100 rounded-2xl p-2 items-start gap-1"
-                in:fade|global={{ delay: i * 20, duration: 600 }}
-                out:fade|global={{ delay: i * 10, duration: 400 }}
-              >
-                <!-- Container for the top bar (timestamp, username, pfp, etc) -->
-                <div
-                  class="flex gap-2 items-center self-start justify-between w-full"
-                >
-                  <div class="flex gap-2 items-center">
-                    <p class="text-sm">
-                      {cachedUsers[
-                        cachedUsers.findIndex(
-                          (obj: any) => obj.id === message?.uid,
-                        )
-                      ].displayName}
-                    </p>
-                    <p class="text-gray-500 text-xs">
-                      @{cachedUsers[
-                        cachedUsers.findIndex(
-                          (obj: any) => obj.id === message?.uid,
-                        )
-                      ].username}
-                    </p>
-                    <Avatar.Root class="scale-75">
-                      <Avatar.Image
-                        src={cachedUsers[
-                          cachedUsers.findIndex(
-                            (obj: any) => obj.id === message?.uid,
-                          )
-                        ].photoURL}
-                        alt={cachedUsers[
-                          cachedUsers.findIndex(
-                            (obj: any) => obj.id === message?.uid,
-                          )
-                        ].displayName}
-                      />
-                      <Avatar.Fallback
-                        >{cachedUsers[
-                          cachedUsers.findIndex(
-                            (obj: any) => obj.id === message?.uid,
-                          )
-                        ].displayName?.substring(0, 1)}</Avatar.Fallback
-                      >
-                    </Avatar.Root>
-                  </div>
-                  <p class="text-gray-500 text-xs">
-                    {timestampToDate(message?.timeStamp)}
-                  </p>
-                </div>
-                <!-- Acutal message -->
-                <p
-                  class="self-end font-bold text-right wrap-break-word max-w-full"
-                >
-                  {message?.message}
-                </p>
-              </div>
-            </div>
-          {/if}
+              <p>{chat.chatName}</p>
+            </Button>
+          </div>
         {/each}
-      </div>
-      <div class="justify-self-end w-full border h-25">
-        <form onsubmit={sendMessage} class="flex w-full h-full items-center">
-          <Input
-            id="inputFocus"
-            type="message"
-            placeholder="Message"
-            class="max-w-full h-15"
-            bind:value={formMessage}
-            autocomplete="off"
-          />
-          <Button type="submit" class="h-15">Send</Button>
-        </form>
-      </div>
-    </div>
-    <!-- RIGHT SIDEBAR -->
-    <div class="flex-col h-full min-w-75 border p-4 gap-20">
-      <!-- Top bar -->
-      <div class="flex justify-end align-middle gap-2">
-        <Button onclick={toggleMode} variant="outline" size="icon">
-          <SunIcon
-            class="h-[1.2rem] w-[1.2rem] scale-100 rotate-0 transition-all! dark:scale-0 dark:-rotate-90"
-          />
-          <MoonIcon
-            class="absolute h-[1.2rem] w-[1.2rem] scale-0 rotate-90 transition-all! dark:scale-100 dark:rotate-0"
-          />
-          <span class="sr-only">Toggle theme</span>
-        </Button>
-        <Button onclick={handleLogout} variant="outline">Log Out</Button>
-      </div>
-      <!-- CENTER SIDEBAR CONTENT (USERS IN THE CURRENT CHAT, CHAT SETTINGS) -->
-      <!-- SETTINGS -->
-      <!-- DIALOG FOR PEOPLE -->
-      <!-- (RECOMMEND FRIENDS, THEN ABLE TO USE USERNAMES) -->
-      <Button>+ People</Button>
-      <!-- CONFIRMATION DIALOG -->
-      <!-- (Type the chat name to confirm) -->
-      <Button>Delete chat</Button>
+        <!-- <Button class="flex align-middle w-full" onclick={() => newChat("DMs")}
+          >+</Button
+        > -->
+      </ScrollArea>
+      <!-- CENTER PAGE -->
+      {#if centerPageMode == "chat"}
+      <div class="flex flex-col min-h-lvh border w-full">
+        <!-- Top bar -->
+        <div class="flex items-center w-full min-h-15 h-auto p-2 border gap-4">
+          <Avatar.Root class="ml-4">
+            <Avatar.Image
+              src={currentChatDetails.photo}
+              alt={currentChatDetails.name}
+            />
+            <Avatar.Fallback
+              >{currentChatDetails.name.substring(0, 1)}</Avatar.Fallback
+            >
+          </Avatar.Root>
 
-      <!-- USERS -->
-      {#each usersInChat as user}
+          <p class="text-2xl text-wrap m-4 wrap-anywhere">
+            {currentChatDetails.name}
+          </p>
+        </div>
+        <!-- Center/message content -->
+        <div
+          class="flex flex-col p-4 h-full overflow-y-auto scroll-smooth" bind:this={el}
+        >
+          {#each messages as message, i}
+          <!-- Adds a space if the previous message is either over 5 minutes ago, or by a different person -->
+            {#if messages[i]?.uid != messages[i - 1]?.uid || messages[i].timeStamp.seconds - messages[i - 1].timeStamp.seconds > 300}
+              <div class="w-full min-h-15"></div>
+            {/if}
+            <!-- Messages sent by user -->
+            {#if message.uid == user.uid}
+              <!-- Sets it to the right side if it was sent by the user -->
+              <div class="flex justify-end w-full">
+                <!-- Container for the entire message box -->
+                <div
+                  class="flex flex-col outline w-100 rounded-2xl p-2 items-end gap-1"
+                  in:fade|global={{ delay: i * 20, duration: 600 }}
+                  out:fade|global={{ delay: i * 10, duration: 400 }}
+                >
+                  <!-- Container for the top bar (timestamp, username, pfp, etc) -->
+                  <div
+                    class="flex gap-2 items-center self-end justify-between w-full"
+                  >
+
+                  <!-- Seconds -->
+                  {#if convertTime(message?.timeStamp).seconds < 60}
+                    <p class="text-gray-500 text-xs">{timestampToDate(message?.timeStamp)} ( {convertTime(message?.timeStamp).seconds}s ago)</p>
+                  <!-- Minutes -->
+                  {:else if convertTime(message?.timeStamp).minutes < 60}
+                    <p class="text-gray-500 text-xs">{timestampToDate(message?.timeStamp)} ( {convertTime(message?.timeStamp).minutes}m ago)</p>
+                  <!-- Hours -->
+                  {:else if convertTime(message?.timeStamp).hours < 24}
+                    <p class="text-gray-500 text-xs">{timestampToDate(message?.timeStamp)} ( {convertTime(message?.timeStamp).hours}h ago)</p>
+                  <!-- Days -->
+                  {:else}
+                    <p class="text-gray-500 text-xs">{timestampToDate(message?.timeStamp)} ( {convertTime(message?.timeStamp).days}d ago)</p>
+                  {/if}
+
+
+                    <div class="flex gap-2 items-center">
+                      <HoverCard.Root>
+                        <p class="text-sm">
+                          {cachedUsers[
+                            cachedUsers.findIndex(
+                              (obj: any) => obj.id === message?.uid,
+                            )
+                          ].displayName}
+                        </p>
+                        <HoverCard.Trigger><p class="p-1 bg-accent rounded-sm text-center text-sm text-gray-500">@ Username</p></HoverCard.Trigger>
+                        <HoverCard.Content class="flex justify-center w-fit">
+                          <p class=" text-sm" transition:fade|global>
+                            @{cachedUsers[
+                              cachedUsers.findIndex(
+                                (obj: any) => obj.id === message?.uid,
+                              )
+                            ].username}
+                          </p>
+                        </HoverCard.Content>
+                      </HoverCard.Root>
+                      <Avatar.Root class="scale-75">
+                        <Avatar.Image
+                          src={user.photoURL}
+                          alt={user.displayName}
+                        />
+                        <Avatar.Fallback
+                          >{user.displayName?.substring(0, 1)}</Avatar.Fallback
+                        >
+                      </Avatar.Root>
+                    </div>
+                  </div>
+                  <!-- Actual message -->
+                  <p
+                    class="self-start font-bold text-left wrap-break-word max-w-full"
+                  >
+                    {message?.message}
+                  </p>
+                </div>
+              </div>
+            <!-- Messages not send by user -->
+            {:else}
+              <!-- Sets it to the left side if it was not sent by the user -->
+              <div class="flex justify-start w-full">
+                <!-- Container for the entire message box -->
+                <div
+                  class="flex flex-col outline w-100 rounded-2xl p-2 items-start gap-1"
+                  in:fade|global={{ delay: i * 20, duration: 600 }}
+                  out:fade|global={{ delay: i * 10, duration: 400 }}
+                >
+                  <!-- Container for the top bar (timestamp, username, pfp, etc) -->
+                  <div
+                    class="flex gap-2 items-center self-start justify-between w-full"
+                  >
+                    <div class="flex gap-2 items-center">
+                      <Avatar.Root class="scale-75">
+                        <Avatar.Image
+                          src={cachedUsers[
+                            cachedUsers.findIndex(
+                              (obj: any) => obj.id === message?.uid,
+                            )
+                          ].photoURL}
+                          alt={cachedUsers[
+                            cachedUsers.findIndex(
+                              (obj: any) => obj.id === message?.uid,
+                            )
+                          ].displayName}
+                        />
+                        <Avatar.Fallback
+                          >{cachedUsers[
+                            cachedUsers.findIndex(
+                              (obj: any) => obj.id === message?.uid,
+                            )
+                          ].displayName?.substring(0, 1)}</Avatar.Fallback
+                        >
+                      </Avatar.Root>
+                      <HoverCard.Root>
+                        <p class="text-sm">
+                          {cachedUsers[
+                            cachedUsers.findIndex(
+                              (obj: any) => obj.id === message?.uid,
+                            )
+                          ].displayName}
+                        </p>
+                        <HoverCard.Trigger><p class="p-1 bg-accent rounded-sm text-center text-sm text-gray-500">@ Username</p></HoverCard.Trigger>
+                        <HoverCard.Content class="flex justify-center w-fit">
+                          <p class=" text-sm " transition:fade|global>
+                            @{cachedUsers[
+                              cachedUsers.findIndex(
+                                (obj: any) => obj.id === message?.uid,
+                              )
+                            ].username}
+                          </p>
+                        </HoverCard.Content>
+                      </HoverCard.Root>
+                      
+                      
+                    </div>
+
+                  <!-- Seconds -->
+                  {#if convertTime(message?.timeStamp).seconds < 60}
+                    <p class="text-gray-500 text-xs">{timestampToDate(message?.timeStamp)} ( {convertTime(message?.timeStamp).seconds}s ago)</p>
+                  <!-- Minutes -->
+                  {:else if convertTime(message?.timeStamp).minutes < 60}
+                    <p class="text-gray-500 text-xs">{timestampToDate(message?.timeStamp)} ( {convertTime(message?.timeStamp).minutes}m ago)</p>
+                  <!-- Hours -->
+                  {:else if convertTime(message?.timeStamp).hours < 24}
+                    <p class="text-gray-500 text-xs">{timestampToDate(message?.timeStamp)} ( {convertTime(message?.timeStamp).hours}h ago)</p>
+                  <!-- Days -->
+                  {:else}
+                    <p class="text-gray-500 text-xs">{timestampToDate(message?.timeStamp)} ( {convertTime(message?.timeStamp).days}d ago)</p>
+                  {/if}
+                  </div>
+                  <!-- Acutal message -->
+                  <p
+                    class="self-end font-bold text-right wrap-break-word max-w-full"
+                  >
+                    {message?.message}
+                  </p>
+                </div>
+              </div>
+            {/if}
+          {/each}
+        </div>
+        <!-- Bottom bar -->
+        <div class="justify-self-end w-full border h-25">
+          <form onsubmit={sendMessage} class="flex w-full h-full items-center">
+            <Input
+              id="inputFocus"
+              type="message"
+              placeholder="Message"
+              class="max-w-full h-15"
+              bind:value={formMessage}
+              autocomplete="off"
+            />
+            <Button type="submit" class="h-15 w-15">Send</Button>
+            <Button class="h-15 w-15 text-2xl" onclick={() => scroll.scrollToBottom()}>↓</Button>
+          </form>
+        </div>
+      </div>
+      {:else if centerPageMode == "friends"}
+      <!-- FRIENDS PAGE (REQUESTS, DMS, CURRENT FRIENDS) -->
+      {:else if centerPageMode == "home"}
+      <!-- HOME PAGE (WELCOME, TIPS, FRIENDS, CHATS) -->
+      {/if}
+      
+      <!-- RIGHT SIDEBAR -->
+      <div class="flex-col h-full min-w-fit border p-4 gap-20">
+        <!-- Top bar -->
+        <div class="flex justify-end align-middle gap-2">
+          <Button onclick={toggleMode} variant="outline" size="icon">
+            <SunIcon
+              class="h-[1.2rem] w-[1.2rem] scale-100 rotate-0 transition-all! dark:scale-0 dark:-rotate-90"
+            />
+            <MoonIcon
+              class="absolute h-[1.2rem] w-[1.2rem] scale-0 rotate-90 transition-all! dark:scale-100 dark:rotate-0"
+            />
+            <span class="sr-only">Toggle theme</span>
+          </Button>
+          <Button onclick={handleLogout} variant="outline">Log Out</Button>
+        </div>
+        <!-- CENTER SIDEBAR CONTENT (USERS IN THE CURRENT CHAT, CHAT SETTINGS) -->
+        <!-- SETTINGS -->
+        <!-- DIALOG FOR PEOPLE -->
+        <!-- (RECOMMEND FRIENDS, THEN ABLE TO USE USERNAMES) -->
+        <Button>+ People</Button>
+        <!-- CONFIRMATION DIALOG -->
+        <!-- (Type the chat name to confirm) -->
+        <Button>Delete chat</Button>
+
+        <Button>Chat Settings</Button>
+
+        <!-- USERS -->
+        {#each usersInChat as user}
+          <div></div>
+        {/each}
         <div></div>
-      {/each}
-      <div></div>
+      </div>
     </div>
-  </div>
+    
+  {/if}
+
+<!-- MOBILE LAYOUT -->
+{:else}
+  <p>I can smell you're on mobile...</p>
+  <Button onclick={() => isMobile = false}>Go to pc layout lmao</Button>
 {/if}
