@@ -43,7 +43,7 @@
     limit,
     startAfter,
     setDoc,
-    arrayUnion, 
+    arrayUnion,
     arrayRemove,
     where,
   } from "firebase/firestore";
@@ -57,6 +57,8 @@
     EyeClosed,
     House,
     Users,
+    Crown,
+    EllipsisVertical,
   } from "@lucide/svelte";
   import { systemPrefersMode, toggleMode } from "mode-watcher";
 
@@ -135,6 +137,7 @@
       }
     } catch {
       toast("Invalid credentials or other error occurred");
+      console.error("Invalid credentials or other error occurred");
     }
   }
 
@@ -186,18 +189,18 @@
         userData.uid = user?.uid;
         userData.pfpUrl = userData.pfpUrl;
 
-        // LOAD CURRENT USERS SETTING
+        // LOAD CURRENT USERS SETTINGS
         // CREATE A LISTENER FOR THE USERS DATA AS IT CHANGES
         // (SPECIFICALLY FOR INBOUND FRIEND REQUESTS)
 
-        fetchUsers();
+        // fetchUsers();
         loadgChats();
         loadDmChats();
       } else {
         console.error("Attempted to access user without account document.");
       }
     } else {
-      console.log("User is null");
+      console.error("User is null");
     }
   }
   //#endregion
@@ -318,6 +321,25 @@
   // Reference to the current messages collection
   let messagesRef: any = $state();
 
+  async function cacheUser(uid: string) {
+    if (cachedUsers.findIndex((obj: databaseUser) => obj.uid == uid) == -1) {
+      let userDoc = await getDoc(doc(db, "Accounts", `${uid}`));
+      if (userDoc.exists()) {
+        let data = userDoc.data();
+        let dataToType: databaseUser = data as databaseUser;
+        dataToType.uid = uid;
+        cachedUsers.push(dataToType);
+      }
+    }
+
+    // Quickly removes dupes
+    for (var x = 0; x < cachedUsers.length; x++) {
+      if(cachedUsers.findIndex(cachedUsers[x]))
+    }
+
+    console.log($state.snapshot(cachedUsers));
+  }
+
   // CREATE A LISTENER FOR ALL OF THEM FOR WHEN THEIR OUTBOUND DATA CHANGES (NAME, USERNAME, BIO, ETC)
   // "Cache" of all of the users interacted with
   let cachedUsers: databaseUser[] = $state([]);
@@ -327,27 +349,11 @@
 
   async function fetchUsers() {
     // fetch friends
+
     if (userData != undefined) {
       for (var i = 0; i < userData?.friendUIDs.length; i++) {
-        if (
-          cachedUsers.findIndex(
-            (obj: databaseUser) => obj.uid == userData?.friendUIDs[i],
-          ) == -1
-        ) {
-          let userDoc = await getDoc(
-            doc(db, "Accounts", `${userData?.friendUIDs[i]}`),
-          );
-          if (userDoc.exists()) {
-            let data = userDoc.data();
-            let dataToType:databaseUser = data as databaseUser;
-            dataToType.uid = userData.friendUIDs[i];
-            cachedUsers.push(dataToType);
-          }
-        }
+        await cacheUser(userData?.friendUIDs[i]);
       }
-      console.log($state.snapshot(cachedUsers));
-    } else {
-      console.log("userData undefined");
     }
 
     // then comb through chats and grab those for cache
@@ -356,30 +362,30 @@
   // "Cache" of all the messages in all of the opened chats
   let cachedMessages: any = $state([]);
 
-  async function openHome(){
+  async function openHome() {
     currentChatDetails = {
-    name: "",
-    photo: "",
-    users: [""],
-    docid: "",
-    owner: "",
-    collection: "",
+      name: "",
+      photo: "",
+      users: [""],
+      docid: "",
+      owner: "",
+      collection: "",
     };
 
     centerPageMode = "home";
   }
 
-  async function openFriends(){
+  async function openFriends() {
     currentChatDetails = {
-    name: "",
-    photo: "",
-    users: [""],
-    docid: "",
-    owner: "",
-    collection: "",
+      name: "",
+      photo: "",
+      users: [""],
+      docid: "",
+      owner: "",
+      collection: "",
     };
 
-    fetchUsers();
+    await fetchUsers();
 
     centerPageMode = "friends";
   }
@@ -394,29 +400,16 @@
     currentChatDetails.collection = chatOpened.chatCollection;
     currentChatDetails.owner = chatOpened.owner;
 
-    console.log("OWNER", currentChatDetails.owner);
     messagesRef = chatOpened;
 
     console.log("Opened " + currentChatDetails.docid);
-    console.log("Messages ",$state.snapshot(cachedMessages));
+    console.log("Messages ", $state.snapshot(cachedMessages));
     let loaded = false;
 
     usersInChat = chatOpened.allowedUIDs;
 
     for (var i = 0; i < usersInChat.length; i++) {
-      if (
-        cachedUsers.findIndex(
-          (obj: databaseUser) => obj.uid == usersInChat[i],
-        ) == -1
-      ) {
-        let userDoc = await getDoc(doc(db, "Accounts", `${usersInChat[i]}`));
-        if (userDoc.exists()) {
-          let data = userDoc.data();
-          let dataToType:databaseUser = data as databaseUser;
-          dataToType.uid = usersInChat[i];
-          cachedUsers.push(dataToType);
-        }
-      }
+      await cacheUser(usersInChat[i]);
     }
 
     for (var i = 0; i < cachedMessages.length; i += 2) {
@@ -587,39 +580,39 @@
 
   // Creates a new chat
   async function newChat(chatCollection: "DMs" | "Group Chats") {
-    if (newChatPhoto == undefined) {
+    if (newChatName != "") {
+      if (newChatPhoto == undefined) {
+        newChatPhoto = "";
+      }
+      let newChatRef = await addDoc(collection(db, chatCollection), {
+        allowedUIDs: [user?.uid],
+        chatName: newChatName,
+        photoURL: newChatPhoto,
+        owner: user?.uid,
+      });
+
+      let stamp = await createCurrentTimestamp();
+      await addDoc(collection(newChatRef, "messages"), {
+        message: `User ${user?.uid} created this chat @ ${timestampToDate(stamp)}`,
+        timeStamp: stamp,
+        uid: user?.uid,
+      });
+
+      newChatName = "";
       newChatPhoto = "";
+      toast("Chat created");
+
+      loadgChats();
+      loadDmChats();
     }
-    let newChatRef = await addDoc(collection(db, chatCollection), {
-      allowedUIDs: [user?.uid],
-      chatName: newChatName,
-      photoURL: newChatPhoto,
-      owner: user?.uid,
-    });
-
-    let stamp = await createCurrentTimestamp();
-    await addDoc(collection(newChatRef, "messages"), {
-      message: `User ${user?.uid} created this chat @ ${timestampToDate(stamp)}`,
-      timeStamp: stamp,
-      uid: user?.uid,
-    });
-
-    newChatName = "";
-    newChatPhoto = "";
-    toast("Chat created");
-    console.log("Chat created");
-
-    loadgChats();
-    loadDmChats();
   }
 
   // Delete a chat
   let deleteChatNameConfirm = $state("");
   async function deleteChat(chatToDelete: Chat) {
-    if(deleteChatNameConfirm == chatToDelete.chatName){
+    if (deleteChatNameConfirm == chatToDelete.chatName) {
       await deleteDoc(doc(db, chatToDelete.chatCollection, chatToDelete.docId));
       toast("Chat deleted");
-      console.log("Chat deleted");
     } else {
       toast("Chat name typed incorrectly");
     }
@@ -628,19 +621,26 @@
   // Changes who has group chat controls (add member, delete)
   async function changeChatOwner() {}
 
-  async function usernameToDoc(username: string){
-    let q = query(collection(db, "Accounts"), where("username", "==", username), limit(1));
+  async function usernameToDoc(username: string) {
+    let q = query(
+      collection(db, "Accounts"),
+      where("username", "==", username),
+      limit(1),
+    );
     let userDoc = await getDocs(q);
 
-    if(userDoc !== null){
-      let user = userDoc.docs.map((doc) => ({
-          ...doc.data(),
-          uid: doc.id,
-        }) as databaseUser);
+    if (userDoc !== null) {
+      let user = userDoc.docs.map(
+        (doc) =>
+          ({
+            ...doc.data(),
+            uid: doc.id,
+          }) as databaseUser,
+      );
 
       return user[0];
     } else {
-      console.log("User doc not found");
+      console.error("User doc not found");
       return null;
     }
   }
@@ -651,10 +651,9 @@
     // Convert username to a uid
     let userFromDatabase = await usernameToDoc(username);
 
-    if(userFromDatabase != null){
-
-      for(var i = 0; i < currentChatDetails.users.length; i++){
-        if(currentChatDetails.users[i] == userFromDatabase.uid){
+    if (userFromDatabase != null) {
+      for (var i = 0; i < currentChatDetails.users.length; i++) {
+        if (currentChatDetails.users[i] == userFromDatabase.uid) {
           toast("User already in chat");
           return;
         }
@@ -662,7 +661,10 @@
 
       let memberId = userFromDatabase.uid;
 
-      await updateDoc(doc(db, currentChatDetails.collection, currentChatDetails.docid), {allowedUIDs: arrayUnion(memberId)});
+      await updateDoc(
+        doc(db, currentChatDetails.collection, currentChatDetails.docid),
+        { allowedUIDs: arrayUnion(memberId) },
+      );
       currentChatDetails.users.push(memberId);
       for (var i = 0; i < currentChatDetails.users.length; i++) {
         if (
@@ -670,37 +672,104 @@
             (obj: databaseUser) => obj.uid == currentChatDetails.users[i],
           ) == -1
         ) {
-          let userDoc = await getDoc(doc(db, "Accounts", `${currentChatDetails.users[i]}`));
+          let userDoc = await getDoc(
+            doc(db, "Accounts", `${currentChatDetails.users[i]}`),
+          );
           if (userDoc.exists()) {
             let data = userDoc.data();
-            let dataToType:databaseUser = data as databaseUser;
+            let dataToType: databaseUser = data as databaseUser;
             dataToType.uid = currentChatDetails.users[i];
             cachedUsers.push(dataToType);
           }
         }
       }
-      formMessage = userData?.displayName + " added user " + userFromDatabase.displayName + " to the chat.";
+      formMessage =
+        userData?.displayName +
+        " added user " +
+        userFromDatabase.displayName +
+        " to the chat.";
       sendMessage();
       newMember = "";
     } else {
-      console.log("User with username " + username + " not found.");
       toast("User with username " + username + " not found.");
+      newMember = "";
     }
   }
 
   // Removes a member from the current chat
-  async function removeMember(member: databaseUser){
-    await updateDoc(doc(db, currentChatDetails.collection, currentChatDetails.docid), {
-      allowedUIDs: arrayRemove(member.uid)
-    });
+  async function removeMember(member: databaseUser) {
+    await updateDoc(
+      doc(db, currentChatDetails.collection, currentChatDetails.docid),
+      {
+        allowedUIDs: arrayRemove(member.uid),
+      },
+    );
 
-    if(currentChatDetails.users.indexOf(member.uid) != -1){ 
-      currentChatDetails.users.splice(currentChatDetails.users.indexOf(member.uid), 1);
+    if (currentChatDetails.users.indexOf(member.uid) != -1) {
+      currentChatDetails.users.splice(
+        currentChatDetails.users.indexOf(member.uid),
+        1,
+      );
     }
 
-    formMessage = userData?.displayName + " removed user " + member.displayName + " from the chat.";
+    formMessage =
+      userData?.displayName +
+      " removed user " +
+      member.displayName +
+      " from the chat.";
     sendMessage();
   }
+
+  let newFriend: string = $state("");
+  async function sendRequest(username: string) {
+    // Convert username to a uid
+    let userFromDatabase = await usernameToDoc(username);
+
+    if (userFromDatabase != null && userData != null) {
+      if (
+        userData?.friendUIDs.includes(userFromDatabase.uid) ||
+        userFromDatabase.friendUIDs.includes(userData.uid)
+      ) {
+        toast("User already friended");
+        return;
+      } else if (userFromDatabase.inboundRequests.includes(userData.uid)) {
+        toast("Already sent friend request");
+        return;
+      }
+
+      let newFriend = userFromDatabase.uid;
+
+      await updateDoc(doc(db, "Accounts", newFriend), {
+        inboundRequests: arrayUnion(userData.uid),
+      });
+
+      toast("Sent friend request");
+      newFriend = "";
+    } else {
+      toast("User with username " + username + " not found.");
+      newFriend = "";
+    }
+  }
+
+  async function removeFriend(friendUid: string) {
+    if (userData != null) {
+      updateDoc(doc(db, "Accounts", friendUid), {
+        friendUIDs: arrayRemove(userData?.uid),
+      });
+      updateDoc(doc(db, "Accounts", userData?.uid), {
+        friendUIDs: arrayRemove(friendUid),
+      });
+
+      userData.friendUIDs.splice(userData.friendUIDs.indexOf(friendUid), 1);
+      toast("Removed friend");
+    } else {
+      console.error(
+        "Somehow attempted to remove a friend without being logged in?",
+      );
+    }
+  }
+
+  async function acceptRequest(friendUid: string) {}
 
   // Changes the current chat's name
   async function changeChatName() {}
@@ -764,7 +833,7 @@
   }
 
   // logs whatever data i'm looking for quickly
-  async function log(data: any){
+  async function log(data: any) {
     console.log($state.snapshot(data));
     return;
   }
@@ -922,12 +991,13 @@
         <p>Name: {user?.displayName}</p>
         <p>Display name from database: {userData.displayName}</p>
 
-        <a href="https://docs.google.com/document/d/1fJp3re2jED10hLjWeNrDfqcg6xri5gdGd9oqQR-gL5w/edit?usp=sharing" class="text-blue-500 underline">Roadmap doc</a>
+        <a
+          href="https://docs.google.com/document/d/1fJp3re2jED10hLjWeNrDfqcg6xri5gdGd9oqQR-gL5w/edit?usp=sharing"
+          class="text-blue-500 underline">Roadmap doc</a
+        >
 
         <Separator class="mt-5 mb-5" />
-        <Button class="w-full h-10" onclick={openHome}
-          ><House />Home</Button
-        >
+        <Button class="w-full h-10" onclick={openHome}><House />Home</Button>
         <Separator class="mt-5 mb-5" />
         <Button class="w-full h-10" onclick={openFriends}
           ><Users />Friends</Button
@@ -1132,7 +1202,8 @@
                             <p class=" text-sm" transition:fade|global>
                               @{cachedUsers[
                                 cachedUsers.findIndex(
-                                  (obj: databaseUser) => obj.uid === message?.uid,
+                                  (obj: databaseUser) =>
+                                    obj.uid === message?.uid,
                                 )
                               ].username}
                             </p>
@@ -1216,7 +1287,8 @@
                             <p class=" text-sm" transition:fade|global>
                               @{cachedUsers[
                                 cachedUsers.findIndex(
-                                  (obj: databaseUser) => obj.uid === message?.uid,
+                                  (obj: databaseUser) =>
+                                    obj.uid === message?.uid,
                                 )
                               ].username}
                             </p>
@@ -1304,11 +1376,20 @@
                   <Button class="w-20 h-20 text-2xl">+</Button>
                 </Dialog.Trigger>
                 <Dialog.Content>
-                  <div></div>
+                  <div>
+                    <form action="" onsubmit={() => sendRequest(newFriend)}>
+                      <div class="flex justify-between w-full mt-5 gap-4">
+                        <Input bind:value={newFriend} placeholder="Username" />
+                        <Dialog.Close>
+                          <Button type="submit">Send friend request</Button>
+                        </Dialog.Close>
+                      </div>
+                    </form>
+                  </div>
                 </Dialog.Content>
               </Dialog.Root>
-              
 
+              <!-- Current friends -->
               {#each cachedUsers as cUser}
                 {#if cUser.friendUIDs.indexOf(user.uid) != -1}
                   <div
@@ -1327,6 +1408,26 @@
                       <p>{cUser.displayName}</p>
                       <p class="text-sm text-gray-500">@{cUser.username}</p>
                     </div>
+
+                    <DropdownMenu.Root>
+                      <DropdownMenu.Trigger
+                        ><Button><EllipsisVertical /></Button
+                        ></DropdownMenu.Trigger
+                      >
+                      <DropdownMenu.Content>
+                        <DropdownMenu.Group>
+                          <DropdownMenu.Label>Settings</DropdownMenu.Label>
+                          <DropdownMenu.Separator />
+                          <DropdownMenu.Item
+                            ><Button onclick={() => removeFriend(cUser.uid)}
+                              >Remove friend</Button
+                            ></DropdownMenu.Item
+                          >
+                          <DropdownMenu.Item></DropdownMenu.Item>
+                          <DropdownMenu.Item></DropdownMenu.Item>
+                        </DropdownMenu.Group>
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Root>
                   </div>
                 {/if}
               {/each}
@@ -1368,10 +1469,16 @@
                   {#each usersInChat as user}
                     {#each cachedUsers as savedUser}
                       {#if savedUser.uid == user}
-                        <div class="flex justify-between border rounded-sm items-center p-5">
+                        <div
+                          class="flex justify-between border rounded-sm items-center p-5"
+                        >
                           <p class="text-2xl">{savedUser.displayName}</p>
                           <p class="text-gray-500">@{savedUser.username}</p>
-                          <Button variant="destructive" class="h-10 w-10" onclick={() => removeMember(savedUser)}>X</Button>
+                          <Button
+                            variant="destructive"
+                            class="h-10 w-10"
+                            onclick={() => removeMember(savedUser)}>X</Button
+                          >
                         </div>
                       {/if}
                     {/each}
@@ -1383,7 +1490,10 @@
                     <Dialog.Content>
                       <form action="" onsubmit={() => addMember(newMember)}>
                         <div class="flex justify-between w-full mt-5 gap-4">
-                          <Input bind:value={newMember} placeholder="Username"/>
+                          <Input
+                            bind:value={newMember}
+                            placeholder="Username"
+                          />
                           <Dialog.Close>
                             <Button type="submit">Add</Button>
                           </Dialog.Close>
@@ -1394,7 +1504,7 @@
                 </div>
               </Dialog.Content>
             </Dialog.Root>
-            
+
             <!-- CONFIRMATION DIALOG -->
             <!-- (Type the chat name to confirm) -->
             <Dialog.Root>
@@ -1402,12 +1512,14 @@
                 <Button>Delete chat</Button>
               </Dialog.Trigger>
               <Dialog.Content>
-              <div></div>
+                <div></div>
               </Dialog.Content>
             </Dialog.Root>
 
             <DropdownMenu.Root>
-              <DropdownMenu.Trigger><Button>Chat Settings</Button></DropdownMenu.Trigger>
+              <DropdownMenu.Trigger
+                ><Button>Chat Settings</Button></DropdownMenu.Trigger
+              >
               <DropdownMenu.Content>
                 <DropdownMenu.Group>
                   <DropdownMenu.Label>Settings</DropdownMenu.Label>
@@ -1418,25 +1530,36 @@
                 </DropdownMenu.Group>
               </DropdownMenu.Content>
             </DropdownMenu.Root>
-            {/if}
+          {/if}
 
           <!-- USERS -->
           <div class="flex flex-col w-full p-2 gap-2">
-          <div>Users in chat</div>
-          <Separator />
+            <div>Users in chat</div>
+            <Separator />
             {#each usersInChat as user}
               {#each cachedUsers as savedUser}
                 {#if savedUser.uid == user}
-                    <div class="flex flex-row w-full border p-2 rounded-sm h-15 items-center gap-2">
-                      <Avatar.Root>
-                        <Avatar.Image src={savedUser.pfpUrl} alt={savedUser.displayName} />
-                        <Avatar.Fallback
-                          >{savedUser.displayName.substring(0, 1)}</Avatar.Fallback
-                        >
-                      </Avatar.Root>
-                      <p>{savedUser.displayName}</p>
-                      <p class="text-gray-500">@{savedUser.username}</p>
-                    </div>
+                  <div
+                    class="flex flex-row w-full border p-2 rounded-sm h-15 items-center gap-2"
+                  >
+                    <Avatar.Root>
+                      <Avatar.Image
+                        src={savedUser.pfpUrl}
+                        alt={savedUser.displayName}
+                      />
+                      <Avatar.Fallback
+                        >{savedUser.displayName.substring(
+                          0,
+                          1,
+                        )}</Avatar.Fallback
+                      >
+                    </Avatar.Root>
+                    <p>{savedUser.displayName}</p>
+                    <p class="text-gray-500">@{savedUser.username}</p>
+                    {#if currentChatDetails.owner == savedUser.uid}
+                      <Crown />
+                    {/if}
+                  </div>
                 {/if}
               {/each}
             {/each}
@@ -1449,5 +1572,7 @@
   <!-- MOBILE LAYOUT -->
 {:else}
   <p class="text-2xl">I can smell you're on mobile...</p>
-  <Button class="w-60 h-20 text-2xl" onclick={() => (isMobile = false)}>Go to pc layout lmao</Button>
+  <Button class="w-60 h-20 text-2xl" onclick={() => (isMobile = false)}
+    >Go to pc layout lmao</Button
+  >
 {/if}

@@ -13,7 +13,10 @@ const config = {
 		csp: {
 			directives: {
 				'script-src': ['self',
-					'https://apis.google.com']
+					'https://apis.google.com',
+					'https://apis.google.com/js/api.js?onload=__iframefcb53093',
+					'https://lh3.googleusercontent.com'
+				]
 
 			},
 			// must be specified with either the `report-uri` or `report-to` directives, or both
