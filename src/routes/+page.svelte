@@ -4,6 +4,7 @@
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import * as Avatar from "$lib/components/ui/avatar/index.js";
   import * as HoverCard from "$lib/components/ui/hover-card/index.js";
+  import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
   import { Separator } from "$lib/components/ui/separator/index.js";
   import { Input } from "$lib/components/ui/input/index.js";
@@ -42,7 +43,9 @@
     limit,
     startAfter,
     setDoc,
-    CollectionReference,
+    arrayUnion, 
+    arrayRemove,
+    where,
   } from "firebase/firestore";
 
   import { onMount } from "svelte";
@@ -115,7 +118,7 @@
               await setDoc(doc(db, "Accounts", `${user?.uid}`), {
                 displayName: email.split("@")[0],
                 friendUIDs: [],
-                pfpURL: "",
+                pfpUrl: "",
                 username: email.split("@")[0],
                 inboundRequests: [],
               });
@@ -151,7 +154,7 @@
       await setDoc(doc(db, "Accounts", `${user?.uid}`), {
         displayName: user?.displayName,
         friendUIDs: [],
-        pfpURL: user?.photoURL,
+        pfpUrl: user?.photoURL,
         username: `${user?.email?.split("@")[0]}`,
         inboundRequests: [],
       });
@@ -169,13 +172,10 @@
 
   async function changePfp() {}
 
-  let userDisplayName = $state();
-  let username = $state();
-
   let userData: databaseUser | undefined = $state();
 
   async function getUserData() {
-    if (user !== null) {
+    if (user != null) {
       let docRef = doc(db, "Accounts", `${user?.uid}`);
       if (docRef !== null) {
         let snapshot = await getDoc(docRef);
@@ -183,11 +183,12 @@
         let data = snapshot.data();
 
         userData = snapshot.data() as databaseUser;
+        userData.uid = user?.uid;
+        userData.pfpUrl = userData.pfpUrl;
+
+        // LOAD CURRENT USERS SETTING
         // CREATE A LISTENER FOR THE USERS DATA AS IT CHANGES
         // (SPECIFICALLY FOR INBOUND FRIEND REQUESTS)
-
-        userDisplayName = data?.displayName;
-        username = data?.username;
 
         fetchUsers();
         loadgChats();
@@ -207,6 +208,7 @@
 
   let currentMoment: any = $state();
   let isMobile = $state(false);
+  let defaultFontSize = "18px";
 
   onMount(async () => {
     console.clear();
@@ -303,6 +305,8 @@
     photo: "",
     users: [""],
     docid: "",
+    owner: "",
+    collection: "",
   });
 
   // What the center page is, whether it be home, a chat, or friends
@@ -319,10 +323,10 @@
   let cachedUsers: databaseUser[] = $state([]);
 
   // List of all of the users in the current chat
-  let usersInChat: any = $state([]);
+  let usersInChat: string[] = $state([]);
 
   async function fetchUsers() {
-    // fetch friends, then comb through chats and grab those for cache
+    // fetch friends
     if (userData != undefined) {
       for (var i = 0; i < userData?.friendUIDs.length; i++) {
         if (
@@ -335,8 +339,9 @@
           );
           if (userDoc.exists()) {
             let data = userDoc.data();
-            data.id = usersInChat[i];
-            cachedUsers.push(data as databaseUser);
+            let dataToType:databaseUser = data as databaseUser;
+            dataToType.uid = userData.friendUIDs[i];
+            cachedUsers.push(dataToType);
           }
         }
       }
@@ -344,10 +349,40 @@
     } else {
       console.log("userData undefined");
     }
+
+    // then comb through chats and grab those for cache
   }
 
   // "Cache" of all the messages in all of the opened chats
   let cachedMessages: any = $state([]);
+
+  async function openHome(){
+    currentChatDetails = {
+    name: "",
+    photo: "",
+    users: [""],
+    docid: "",
+    owner: "",
+    collection: "",
+    };
+
+    centerPageMode = "home";
+  }
+
+  async function openFriends(){
+    currentChatDetails = {
+    name: "",
+    photo: "",
+    users: [""],
+    docid: "",
+    owner: "",
+    collection: "",
+    };
+
+    fetchUsers();
+
+    centerPageMode = "friends";
+  }
 
   async function openChat(chatOpened: Chat) {
     // Sets some of the current details of the chat
@@ -356,10 +391,14 @@
     currentChatDetails.photo = chatOpened.photoURL;
     currentChatDetails.docid = chatOpened.docId;
     currentChatDetails.users = chatOpened.allowedUIDs;
+    currentChatDetails.collection = chatOpened.chatCollection;
+    currentChatDetails.owner = chatOpened.owner;
+
+    console.log("OWNER", currentChatDetails.owner);
     messagesRef = chatOpened;
 
     console.log("Opened " + currentChatDetails.docid);
-    console.log($state.snapshot(cachedMessages));
+    console.log("Messages ",$state.snapshot(cachedMessages));
     let loaded = false;
 
     usersInChat = chatOpened.allowedUIDs;
@@ -373,8 +412,9 @@
         let userDoc = await getDoc(doc(db, "Accounts", `${usersInChat[i]}`));
         if (userDoc.exists()) {
           let data = userDoc.data();
-          data.id = usersInChat[i];
-          cachedUsers.push(data as databaseUser);
+          let dataToType:databaseUser = data as databaseUser;
+          dataToType.uid = usersInChat[i];
+          cachedUsers.push(dataToType);
         }
       }
     }
@@ -566,7 +606,7 @@
 
     newChatName = "";
     newChatPhoto = "";
-    toast("Created new chat");
+    toast("Chat created");
     console.log("Chat created");
 
     loadgChats();
@@ -574,13 +614,93 @@
   }
 
   // Delete a chat
-  async function deleteChat() {}
+  let deleteChatNameConfirm = $state("");
+  async function deleteChat(chatToDelete: Chat) {
+    if(deleteChatNameConfirm == chatToDelete.chatName){
+      await deleteDoc(doc(db, chatToDelete.chatCollection, chatToDelete.docId));
+      toast("Chat deleted");
+      console.log("Chat deleted");
+    } else {
+      toast("Chat name typed incorrectly");
+    }
+  }
 
   // Changes who has group chat controls (add member, delete)
   async function changeChatOwner() {}
 
+  async function usernameToDoc(username: string){
+    let q = query(collection(db, "Accounts"), where("username", "==", username), limit(1));
+    let userDoc = await getDocs(q);
+
+    if(userDoc !== null){
+      let user = userDoc.docs.map((doc) => ({
+          ...doc.data(),
+          uid: doc.id,
+        }) as databaseUser);
+
+      return user[0];
+    } else {
+      console.log("User doc not found");
+      return null;
+    }
+  }
+
+  let newMember: string = $state("");
   // Adds a member to the current chat
-  async function addMember() {}
+  async function addMember(username: string) {
+    // Convert username to a uid
+    let userFromDatabase = await usernameToDoc(username);
+
+    if(userFromDatabase != null){
+
+      for(var i = 0; i < currentChatDetails.users.length; i++){
+        if(currentChatDetails.users[i] == userFromDatabase.uid){
+          toast("User already in chat");
+          return;
+        }
+      }
+
+      let memberId = userFromDatabase.uid;
+
+      await updateDoc(doc(db, currentChatDetails.collection, currentChatDetails.docid), {allowedUIDs: arrayUnion(memberId)});
+      currentChatDetails.users.push(memberId);
+      for (var i = 0; i < currentChatDetails.users.length; i++) {
+        if (
+          cachedUsers.findIndex(
+            (obj: databaseUser) => obj.uid == currentChatDetails.users[i],
+          ) == -1
+        ) {
+          let userDoc = await getDoc(doc(db, "Accounts", `${currentChatDetails.users[i]}`));
+          if (userDoc.exists()) {
+            let data = userDoc.data();
+            let dataToType:databaseUser = data as databaseUser;
+            dataToType.uid = currentChatDetails.users[i];
+            cachedUsers.push(dataToType);
+          }
+        }
+      }
+      formMessage = userData?.displayName + " added user " + userFromDatabase.displayName + " to the chat.";
+      sendMessage();
+      newMember = "";
+    } else {
+      console.log("User with username " + username + " not found.");
+      toast("User with username " + username + " not found.");
+    }
+  }
+
+  // Removes a member from the current chat
+  async function removeMember(member: databaseUser){
+    await updateDoc(doc(db, currentChatDetails.collection, currentChatDetails.docid), {
+      allowedUIDs: arrayRemove(member.uid)
+    });
+
+    if(currentChatDetails.users.indexOf(member.uid) != -1){ 
+      currentChatDetails.users.splice(currentChatDetails.users.indexOf(member.uid), 1);
+    }
+
+    formMessage = userData?.displayName + " removed user " + member.displayName + " from the chat.";
+    sendMessage();
+  }
 
   // Changes the current chat's name
   async function changeChatName() {}
@@ -641,6 +761,12 @@
       days: days,
       years: years,
     };
+  }
+
+  // logs whatever data i'm looking for quickly
+  async function log(data: any){
+    console.log($state.snapshot(data));
+    return;
   }
 </script>
 
@@ -783,25 +909,27 @@
         <div class="flex gap-2 items-center">
           <!-- MAKE THE USER A BUTTON SO THEY CAN EDIT THEIR DETAILS -->
           <Avatar.Root>
-            <Avatar.Image src={user?.photoURL} alt={user.displayName} />
+            <Avatar.Image src={userData?.pfpUrl} alt={userData?.displayName} />
             <Avatar.Fallback
-              >{user?.displayName?.substring(0, 1)}</Avatar.Fallback
+              >{userData?.displayName?.substring(0, 1)}</Avatar.Fallback
             >
           </Avatar.Root>
-          <p>{userDisplayName}</p>
-          <p class=" text-gray-500">({username})</p>
+          <p>{userData.displayName}</p>
+          <p class=" text-gray-500">(@{userData.username})</p>
         </div>
         <p class="text-nowrap">UID: {user?.uid}</p>
         <p>Email: {user?.email}</p>
         <p>Name: {user?.displayName}</p>
-        <p>Display name from database: {userDisplayName}</p>
+        <p>Display name from database: {userData.displayName}</p>
+
+        <a href="https://docs.google.com/document/d/1fJp3re2jED10hLjWeNrDfqcg6xri5gdGd9oqQR-gL5w/edit?usp=sharing" class="text-blue-500 underline">Roadmap doc</a>
 
         <Separator class="mt-5 mb-5" />
-        <Button class="w-full h-10" onclick={() => (centerPageMode = "home")}
+        <Button class="w-full h-10" onclick={openHome}
           ><House />Home</Button
         >
         <Separator class="mt-5 mb-5" />
-        <Button class="w-full h-10" onclick={() => (centerPageMode = "friends")}
+        <Button class="w-full h-10" onclick={openFriends}
           ><Users />Friends</Button
         >
         <Separator class="mt-5 mb-5" />
@@ -989,13 +1117,13 @@
                           <p class="text-sm">
                             {cachedUsers[
                               cachedUsers.findIndex(
-                                (obj: any) => obj.id === message?.uid,
+                                (obj: databaseUser) => obj.uid === message?.uid,
                               )
                             ].displayName}
                           </p>
                           <HoverCard.Trigger
                             ><p
-                              class="p-1 bg-accent rounded-sm text-center text-sm text-gray-500"
+                              class="min-w-fit text-nowrap p-1 bg-accent rounded-sm text-center text-sm text-gray-500"
                             >
                               @ Username
                             </p></HoverCard.Trigger
@@ -1004,7 +1132,7 @@
                             <p class=" text-sm" transition:fade|global>
                               @{cachedUsers[
                                 cachedUsers.findIndex(
-                                  (obj: any) => obj.id === message?.uid,
+                                  (obj: databaseUser) => obj.uid === message?.uid,
                                 )
                               ].username}
                             </p>
@@ -1012,11 +1140,11 @@
                         </HoverCard.Root>
                         <Avatar.Root class="scale-75">
                           <Avatar.Image
-                            src={user.photoURL}
-                            alt={user.displayName}
+                            src={userData.pfpUrl}
+                            alt={userData.displayName}
                           />
                           <Avatar.Fallback
-                            >{user.displayName?.substring(
+                            >{userData.displayName?.substring(
                               0,
                               1,
                             )}</Avatar.Fallback
@@ -1027,6 +1155,7 @@
                     <!-- Actual message -->
                     <p
                       class="self-start font-bold text-left wrap-break-word max-w-full"
+                      style="font-size: {defaultFontSize}"
                     >
                       {message?.message}
                     </p>
@@ -1051,19 +1180,19 @@
                           <Avatar.Image
                             src={cachedUsers[
                               cachedUsers.findIndex(
-                                (obj: any) => obj.id === message?.uid,
+                                (obj: databaseUser) => obj.uid === message?.uid,
                               )
                             ].pfpUrl}
                             alt={cachedUsers[
                               cachedUsers.findIndex(
-                                (obj: any) => obj.id === message?.uid,
+                                (obj: databaseUser) => obj.uid === message?.uid,
                               )
                             ].displayName}
                           />
                           <Avatar.Fallback
                             >{cachedUsers[
                               cachedUsers.findIndex(
-                                (obj: any) => obj.id === message?.uid,
+                                (obj: databaseUser) => obj.uid === message?.uid,
                               )
                             ].displayName?.substring(0, 1)}</Avatar.Fallback
                           >
@@ -1072,13 +1201,13 @@
                           <p class="text-sm">
                             {cachedUsers[
                               cachedUsers.findIndex(
-                                (obj: any) => obj.id === message?.uid,
+                                (obj: databaseUser) => obj.uid === message?.uid,
                               )
                             ].displayName}
                           </p>
                           <HoverCard.Trigger
                             ><p
-                              class="p-1 bg-accent rounded-sm text-center text-sm text-gray-500"
+                              class="min-w-fit text-nowrap p-1 bg-accent rounded-sm text-center text-sm text-gray-500"
                             >
                               @ Username
                             </p></HoverCard.Trigger
@@ -1087,7 +1216,7 @@
                             <p class=" text-sm" transition:fade|global>
                               @{cachedUsers[
                                 cachedUsers.findIndex(
-                                  (obj: any) => obj.id === message?.uid,
+                                  (obj: databaseUser) => obj.uid === message?.uid,
                                 )
                               ].username}
                             </p>
@@ -1128,6 +1257,7 @@
                     <!-- Acutal message -->
                     <p
                       class="self-end font-bold text-right wrap-break-word max-w-full"
+                      style="font-size: {defaultFontSize}"
                     >
                       {message?.message}
                     </p>
@@ -1169,6 +1299,16 @@
           <!-- CENTER CONTENT -->
           <ScrollArea class="flex flex-col w-full h-full">
             <div class="flex flex-wrap m-20 gap-8 h-fit">
+              <Dialog.Root>
+                <Dialog.Trigger>
+                  <Button class="w-20 h-20 text-2xl">+</Button>
+                </Dialog.Trigger>
+                <Dialog.Content>
+                  <div></div>
+                </Dialog.Content>
+              </Dialog.Root>
+              
+
               {#each cachedUsers as cUser}
                 {#if cUser.friendUIDs.indexOf(user.uid) != -1}
                   <div
@@ -1212,23 +1352,95 @@
           </Button>
           <Button onclick={handleLogout} variant="outline">Log Out</Button>
         </div>
+        <Separator class="my-5" />
         {#if centerPageMode == "chat"}
-          <!-- CENTER SIDEBAR CONTENT (USERS IN THE CURRENT CHAT, CHAT SETTINGS) -->
-          <!-- SETTINGS -->
-          <!-- DIALOG FOR PEOPLE -->
-          <!-- (RECOMMEND FRIENDS, THEN ABLE TO USE USERNAMES) -->
-          <Button>+ People</Button>
-          <!-- CONFIRMATION DIALOG -->
-          <!-- (Type the chat name to confirm) -->
-          <Button>Delete chat</Button>
+          {#if userData?.uid === currentChatDetails.owner}
+            <!-- CENTER SIDEBAR CONTENT (USERS IN THE CURRENT CHAT, CHAT SETTINGS) -->
+            <!-- SETTINGS -->
+            <!-- DIALOG FOR PEOPLE -->
+            <!-- (RECOMMEND FRIENDS, THEN ABLE TO USE USERNAMES) -->
+            <Dialog.Root>
+              <Dialog.Trigger>
+                <Button>+ People</Button>
+              </Dialog.Trigger>
+              <Dialog.Content>
+                <div class="mt-5 flex flex-col gap-4">
+                  {#each usersInChat as user}
+                    {#each cachedUsers as savedUser}
+                      {#if savedUser.uid == user}
+                        <div class="flex justify-between border rounded-sm items-center p-5">
+                          <p class="text-2xl">{savedUser.displayName}</p>
+                          <p class="text-gray-500">@{savedUser.username}</p>
+                          <Button variant="destructive" class="h-10 w-10" onclick={() => removeMember(savedUser)}>X</Button>
+                        </div>
+                      {/if}
+                    {/each}
+                  {/each}
+                  <Dialog.Root>
+                    <Dialog.Trigger>
+                      <Button class="w-full">+</Button>
+                    </Dialog.Trigger>
+                    <Dialog.Content>
+                      <form action="" onsubmit={() => addMember(newMember)}>
+                        <div class="flex justify-between w-full mt-5 gap-4">
+                          <Input bind:value={newMember} placeholder="Username"/>
+                          <Dialog.Close>
+                            <Button type="submit">Add</Button>
+                          </Dialog.Close>
+                        </div>
+                      </form>
+                    </Dialog.Content>
+                  </Dialog.Root>
+                </div>
+              </Dialog.Content>
+            </Dialog.Root>
+            
+            <!-- CONFIRMATION DIALOG -->
+            <!-- (Type the chat name to confirm) -->
+            <Dialog.Root>
+              <Dialog.Trigger>
+                <Button>Delete chat</Button>
+              </Dialog.Trigger>
+              <Dialog.Content>
+              <div></div>
+              </Dialog.Content>
+            </Dialog.Root>
 
-          <Button>Chat Settings</Button>
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger><Button>Chat Settings</Button></DropdownMenu.Trigger>
+              <DropdownMenu.Content>
+                <DropdownMenu.Group>
+                  <DropdownMenu.Label>Settings</DropdownMenu.Label>
+                  <DropdownMenu.Separator />
+                  <DropdownMenu.Item>Change owner</DropdownMenu.Item>
+                  <DropdownMenu.Item>Set picture</DropdownMenu.Item>
+                  <DropdownMenu.Item>Change name</DropdownMenu.Item>
+                </DropdownMenu.Group>
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
+            {/if}
 
           <!-- USERS -->
-          {#each usersInChat as user}
-            <div></div>
-          {/each}
-          <div></div>
+          <div class="flex flex-col w-full p-2 gap-2">
+          <div>Users in chat</div>
+          <Separator />
+            {#each usersInChat as user}
+              {#each cachedUsers as savedUser}
+                {#if savedUser.uid == user}
+                    <div class="flex flex-row w-full border p-2 rounded-sm h-15 items-center gap-2">
+                      <Avatar.Root>
+                        <Avatar.Image src={savedUser.pfpUrl} alt={savedUser.displayName} />
+                        <Avatar.Fallback
+                          >{savedUser.displayName.substring(0, 1)}</Avatar.Fallback
+                        >
+                      </Avatar.Root>
+                      <p>{savedUser.displayName}</p>
+                      <p class="text-gray-500">@{savedUser.username}</p>
+                    </div>
+                {/if}
+              {/each}
+            {/each}
+          </div>
         {/if}
       </div>
     </div>
@@ -1236,6 +1448,6 @@
 
   <!-- MOBILE LAYOUT -->
 {:else}
-  <p>I can smell you're on mobile...</p>
-  <Button onclick={() => (isMobile = false)}>Go to pc layout lmao</Button>
+  <p class="text-2xl">I can smell you're on mobile...</p>
+  <Button class="w-60 h-20 text-2xl" onclick={() => (isMobile = false)}>Go to pc layout lmao</Button>
 {/if}

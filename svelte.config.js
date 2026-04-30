@@ -12,7 +12,9 @@ const config = {
 		// Prevents other pages from embedding this one for clickjacking attacks
 		csp: {
 			directives: {
-				'script-src': ['self']
+				'script-src': ['self',
+					'https://apis.google.com']
+
 			},
 			// must be specified with either the `report-uri` or `report-to` directives, or both
 			reportOnly: {
