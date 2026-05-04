@@ -15,7 +15,9 @@ const config = {
 				'script-src': ['self',
 					'https://apis.google.com',
 					'https://apis.google.com/js/api.js?onload=__iframefcb53093',
-					'https://lh3.googleusercontent.com'
+					'https://lh3.googleusercontent.com',
+					'https://localhost',
+					'https://cyphr-b53ab.web.app/'
 				]
 
 			},

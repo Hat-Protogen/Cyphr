@@ -12,6 +12,7 @@
   import { ScrollArea } from "$lib/components/ui/scroll-area/index.js";
 
   import { fade, slide } from "svelte/transition";
+  
 
   // Firebase authentication(sign in, create new, sign in with google)
   import {
@@ -332,12 +333,17 @@
       }
     }
 
-    // Quickly removes dupes
-    for (var x = 0; x < cachedUsers.length; x++) {
-      if(cachedUsers.findIndex(cachedUsers[x]))
-    }
+    let tempList = $state(new Set());
 
-    console.log($state.snapshot(cachedUsers));
+    let filteredArr = cachedUsers.filter(el => {
+      const duplicate = tempList.has(el.uid);
+      tempList.add(el.uid);
+      return !duplicate;
+    });
+
+    cachedUsers = filteredArr;
+
+    console.log("After ", $state.snapshot(cachedUsers));
   }
 
   // CREATE A LISTENER FOR ALL OF THEM FOR WHEN THEIR OUTBOUND DATA CHANGES (NAME, USERNAME, BIO, ETC)
@@ -349,7 +355,6 @@
 
   async function fetchUsers() {
     // fetch friends
-
     if (userData != undefined) {
       for (var i = 0; i < userData?.friendUIDs.length; i++) {
         await cacheUser(userData?.friendUIDs[i]);
@@ -1138,6 +1143,7 @@
               {#if messages[i]?.uid != messages[i - 1]?.uid || messages[i].timeStamp.seconds - messages[i - 1].timeStamp.seconds > 300}
                 <div class="w-full min-h-15"></div>
               {/if}
+              <!-- Make sure to make it glow a light blue if it either is replying to the current user or mentions them -->
               <!-- Messages sent by user -->
               {#if message.uid == user.uid}
                 <!-- Sets it to the right side if it was sent by the user -->
@@ -1223,13 +1229,19 @@
                         </Avatar.Root>
                       </div>
                     </div>
-                    <!-- Actual message -->
-                    <p
+                    
+                    <div class="flex w-full justify-between gap-2">
+                      <!-- Actual message -->
+                      <p
                       class="self-start font-bold text-left wrap-break-word max-w-full"
                       style="font-size: {defaultFontSize}"
-                    >
-                      {message?.message}
-                    </p>
+                      >
+                        {message?.message}
+                      </p>
+                      <!-- Message settings/controls (WIP DROPDOWN) -->
+                      <div>: (EDIT)</div>
+                    </div>
+                    
                   </div>
                 </div>
                 <!-- Messages not send by user -->
@@ -1431,6 +1443,14 @@
                   </div>
                 {/if}
               {/each}
+
+              <div class="min-w-50 w-fit h-20 flex text-2xl rounded-sm border items-center gap-4 p-2">
+                {#each userData.inboundRequests as incomingRequest}
+                  <div>
+                    {incomingRequest}
+                  </div>
+                {/each}
+              </div>
             </div>
           </ScrollArea>
         </div>
@@ -1533,7 +1553,8 @@
           {/if}
 
           <!-- USERS -->
-          <div class="flex flex-col w-full p-2 gap-2">
+          <ScrollArea type="scroll" orientation="vertical" class="border rounded-md h-200 w-full">
+          <div class="flex flex-col p-4 gap-2 h-200" >
             <div>Users in chat</div>
             <Separator />
             {#each usersInChat as user}
@@ -1564,6 +1585,8 @@
               {/each}
             {/each}
           </div>
+          
+        </ScrollArea>
         {/if}
       </div>
     </div>
