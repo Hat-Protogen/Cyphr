@@ -12,7 +12,6 @@
   import { ScrollArea } from "$lib/components/ui/scroll-area/index.js";
 
   import { fade, slide } from "svelte/transition";
-  
 
   // Firebase authentication(sign in, create new, sign in with google)
   import {
@@ -232,7 +231,7 @@
   type databaseUser = {
     displayName: string;
     friendUIDs: Array<string>;
-    inboundRequests: Array<String>;
+    inboundRequests: Array<string>;
     pfpUrl: string;
     username: string;
     uid: string;
@@ -335,15 +334,13 @@
 
     let tempList = $state(new Set());
 
-    let filteredArr = cachedUsers.filter(el => {
+    let filteredArr = cachedUsers.filter((el) => {
       const duplicate = tempList.has(el.uid);
       tempList.add(el.uid);
       return !duplicate;
     });
 
     cachedUsers = filteredArr;
-
-    console.log("After ", $state.snapshot(cachedUsers));
   }
 
   // CREATE A LISTENER FOR ALL OF THEM FOR WHEN THEIR OUTBOUND DATA CHANGES (NAME, USERNAME, BIO, ETC)
@@ -358,6 +355,12 @@
     if (userData != undefined) {
       for (var i = 0; i < userData?.friendUIDs.length; i++) {
         await cacheUser(userData?.friendUIDs[i]);
+      }
+    }
+
+    if (userData != undefined) {
+      for (var i = 0; i < userData?.inboundRequests.length; i++) {
+        await cacheUser(userData?.inboundRequests[i]);
       }
     }
 
@@ -556,6 +559,8 @@
         cachedMessages[i + 1] = messages;
       }
     }
+
+    // Loads all the users from the messages
   }
 
   // Converts UNIX timestamps to actual readable dates
@@ -978,7 +983,7 @@
       out:fade={{ duration: 200 }}
     >
       <!-- LEFT SIDEBAR -->
-      <ScrollArea class="h-dvh w-120 min-w-fit border p-4">
+      <ScrollArea class="h-dvh w-100 min-w-fit max-w-100 border p-4">
         <!-- USER -->
         <div class="flex gap-2 items-center">
           <!-- MAKE THE USER A BUTTON SO THEY CAN EDIT THEIR DETAILS -->
@@ -1026,7 +1031,7 @@
                     >
                   </Avatar.Root>
                   <p
-                    class="text-left wrap-anywhere min-w-0 h-fit text-wrap text-sidebar-accent-foreground"
+                    class="text-left text-wrap wrap-anywhere min-w-20 max-w-60 h-fit text-sidebar-accent-foreground"
                   >
                     {chat.chatName}
                   </p>
@@ -1046,7 +1051,7 @@
                     >
                   </Avatar.Root>
                   <p
-                    class="text-left wrap-anywhere min-w-0 h-fit text-wrap text-sidebar-accent-foreground"
+                    class="text-left wrap-anywhere min-w-20 max-w-60 h-fit text-wrap text-sidebar-accent-foreground"
                   >
                     {chat.chatName}
                   </p>
@@ -1152,7 +1157,8 @@
                   <div
                     class="flex flex-col outline w-100 rounded-2xl p-2 items-end gap-1"
                     in:fade|global={{ delay: i * 20, duration: 600 }}
-                    out:fade|global={{ delay: i * 10, duration: 400 }}
+                    // out:slide|global={{ delay: 0, duration: 10 }}
+                    // out:fade|global={{ delay: i * 10, duration: 400 }}
                   >
                     <!-- Container for the top bar (timestamp, username, pfp, etc) -->
                     <div
@@ -1229,19 +1235,18 @@
                         </Avatar.Root>
                       </div>
                     </div>
-                    
+
                     <div class="flex w-full justify-between gap-2">
                       <!-- Actual message -->
                       <p
-                      class="self-start font-bold text-left wrap-break-word max-w-full"
-                      style="font-size: {defaultFontSize}"
+                        class="self-start font-bold text-left wrap-break-word max-w-[90%]"
+                        style="font-size: {defaultFontSize}"
                       >
                         {message?.message}
                       </p>
                       <!-- Message settings/controls (WIP DROPDOWN) -->
                       <div>: (EDIT)</div>
                     </div>
-                    
                   </div>
                 </div>
                 <!-- Messages not send by user -->
@@ -1252,7 +1257,7 @@
                   <div
                     class="flex flex-col outline w-100 rounded-2xl p-2 items-start gap-1"
                     in:fade|global={{ delay: i * 20, duration: 600 }}
-                    out:fade|global={{ delay: i * 10, duration: 400 }}
+                    // out:fade|global={{ delay: 0, duration: 10 }}
                   >
                     <!-- Container for the top bar (timestamp, username, pfp, etc) -->
                     <div
@@ -1375,7 +1380,7 @@
       {:else if centerPageMode == "friends"}
         <!-- FRIENDS PAGE (REQUESTS, DMS, CURRENT FRIENDS) -->
 
-        <div class="flex flex-col w-full border" transition:fade|global>
+        <div class="flex flex-col w-full border">
           <!-- TOP BAR -->
           <div class="w-full flex h-20 border align-middle justify-center">
             <p class="text-center text-4xl h-fit self-center">Friends</p>
@@ -1441,16 +1446,18 @@
                       </DropdownMenu.Content>
                     </DropdownMenu.Root>
                   </div>
+                {:else if userData.inboundRequests.indexOf(cUser.uid) != -1}
+                  <div
+                    class="min-w-50 w-fit h-20 flex text-2xl rounded-sm border items-center gap-4 p-2"
+                  >
+                    {#each userData.inboundRequests as incomingRequest}
+                      <div>
+                        {incomingRequest}
+                      </div>
+                    {/each}
+                  </div>
                 {/if}
               {/each}
-
-              <div class="min-w-50 w-fit h-20 flex text-2xl rounded-sm border items-center gap-4 p-2">
-                {#each userData.inboundRequests as incomingRequest}
-                  <div>
-                    {incomingRequest}
-                  </div>
-                {/each}
-              </div>
             </div>
           </ScrollArea>
         </div>
@@ -1459,7 +1466,7 @@
       {/if}
 
       <!-- RIGHT SIDEBAR -->
-      <div class="flex-col h-full min-w-fit border p-4 gap-20">
+      <div class="flex-col h-full w-140 min-w-fit border p-4 gap-20">
         <!-- Top bar -->
         <div class="flex justify-end align-middle gap-2">
           <Button onclick={toggleMode} variant="outline" size="icon">
@@ -1553,40 +1560,43 @@
           {/if}
 
           <!-- USERS -->
-          <ScrollArea type="scroll" orientation="vertical" class="border rounded-md h-200 w-full">
-          <div class="flex flex-col p-4 gap-2 h-200" >
-            <div>Users in chat</div>
-            <Separator />
-            {#each usersInChat as user}
-              {#each cachedUsers as savedUser}
-                {#if savedUser.uid == user}
-                  <div
-                    class="flex flex-row w-full border p-2 rounded-sm h-15 items-center gap-2"
-                  >
-                    <Avatar.Root>
-                      <Avatar.Image
-                        src={savedUser.pfpUrl}
-                        alt={savedUser.displayName}
-                      />
-                      <Avatar.Fallback
-                        >{savedUser.displayName.substring(
-                          0,
-                          1,
-                        )}</Avatar.Fallback
-                      >
-                    </Avatar.Root>
-                    <p>{savedUser.displayName}</p>
-                    <p class="text-gray-500">@{savedUser.username}</p>
-                    {#if currentChatDetails.owner == savedUser.uid}
-                      <Crown />
-                    {/if}
-                  </div>
-                {/if}
+          <ScrollArea
+            type="scroll"
+            orientation="vertical"
+            class="border rounded-md h-200 w-full"
+          >
+            <div class="flex flex-col p-4 gap-2 h-200">
+              <div>Users in chat</div>
+              <Separator />
+              {#each usersInChat as user}
+                {#each cachedUsers as savedUser}
+                  {#if savedUser.uid == user}
+                    <div
+                      class="flex flex-row w-full border p-2 rounded-sm h-15 items-center gap-2"
+                    >
+                      <Avatar.Root>
+                        <Avatar.Image
+                          src={savedUser.pfpUrl}
+                          alt={savedUser.displayName}
+                        />
+                        <Avatar.Fallback
+                          >{savedUser.displayName.substring(
+                            0,
+                            1,
+                          )}</Avatar.Fallback
+                        >
+                      </Avatar.Root>
+                      <p>{savedUser.displayName}</p>
+                      <p class="text-gray-500">@{savedUser.username}</p>
+                      {#if currentChatDetails.owner == savedUser.uid}
+                        <Crown />
+                      {/if}
+                    </div>
+                  {/if}
+                {/each}
               {/each}
-            {/each}
-          </div>
-          
-        </ScrollArea>
+            </div>
+          </ScrollArea>
         {/if}
       </div>
     </div>
