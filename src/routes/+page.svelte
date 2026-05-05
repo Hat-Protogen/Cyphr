@@ -10,6 +10,7 @@
   import { Input } from "$lib/components/ui/input/index.js";
   import { toast } from "svelte-sonner";
   import { ScrollArea } from "$lib/components/ui/scroll-area/index.js";
+  import { Textarea } from "$lib/components/ui/textarea/index.js";
 
   import { fade, slide } from "svelte/transition";
 
@@ -59,6 +60,9 @@
     Users,
     Crown,
     EllipsisVertical,
+    Check,
+    X,
+
   } from "@lucide/svelte";
   import { systemPrefersMode, toggleMode } from "mode-watcher";
 
@@ -221,12 +225,18 @@
     } else {
       isMobile = false;
     }
+
+    // Set user as online
     // Increments every second
     while (true) {
       await wait(1000);
       currentMoment = Timestamp.now().seconds;
     }
   });
+
+  function handleBeforeUnload(event){
+    // Set user as offline
+  }
 
   type databaseUser = {
     displayName: string;
@@ -460,7 +470,8 @@
               change.type === "added" &&
               chatOpened.docId == currentChatDetails.docid
             ) {
-              messages.push(change.doc.data() as Message);
+              await cacheUser((change.doc.data() as Message).uid);
+              messages.push({docName: change.doc.id, ...change.doc.data() as Message});
               console.log("MESSAGE LOADED");
               messages.sort(
                 (a, b) => a.timeStamp.seconds - b.timeStamp.seconds,
@@ -477,14 +488,36 @@
               }
               // Even if the chat isn't open, it'll add it to that chats cache
               // LATER - HIGHLIGHT THE CHAT BECAUSE IT HAS UNREAD MESSAGES
-            } else if (chatOpened.docId != currentChatDetails.docid) {
-              let newMessage = change.doc.data() as Message;
+            } else if (change.type === "added" && chatOpened.docId != currentChatDetails.docid) {
+              await cacheUser((change.doc.data() as Message).uid);
+              let newMessage = {docName: change.doc.id, ...change.doc.data() as Message};
               for (var i = 0; i < cachedMessages.length; i += 2) {
                 if (cachedMessages[i] == chatOpened.docId) {
                   cachedMessages[i + 1].push(newMessage);
                   console.log(
                     "Added new message to cache for: " + chatOpened.docId,
                   );
+                }
+              }
+            } else if (change.type === "modified"){
+              if(chatOpened.docId == currentChatDetails.docid){
+                for (var i = 0; i < cachedMessages.length; i += 2) {
+                  if (cachedMessages[i] == chatOpened.docId) {
+                    let editedIndex = cachedMessages[i + 1].findIndex((obj: Message) => obj.docName == change.doc.id);
+                    if(editedIndex != -1){
+                      cachedMessages[i + 1][editedIndex] = {docName: change.doc.id, ...change.doc.data() as Message};
+                    }
+                    messages = cachedMessages[i + 1];
+                  }
+                }
+              } else if(chatOpened.docId != currentChatDetails.docid){
+                for (var i = 0; i < cachedMessages.length; i += 2) {
+                  if (cachedMessages[i] == chatOpened.docId) {
+                    let editedIndex = cachedMessages[i + 1].findIndex((obj: Message) => obj.docName == change.doc.id);
+                    if(editedIndex != -1){
+                      cachedMessages[i + 1][editedIndex] = {docName: change.doc.id, ...change.doc.data() as Message};
+                    }
+                  }
                 }
               }
             }
@@ -545,6 +578,7 @@
     );
 
     for (var i = 0; i < messagesToAdd.length; i++) {
+      await cacheUser(messagesToAdd[i].uid);
       messages.push(messagesToAdd[i]);
       console.log("MESSAGE LOADED FROM SCROLL");
     }
@@ -818,12 +852,40 @@
   }
 
   // ID of the message being edited
-  let editingMessage = $state();
+  let editingMessage = $state("");
   // What will become the new message
-  let editedMessageContent = $state();
+  let editedMessageContent = $state("");
 
   // Edit a message
-  async function editMessage() {}
+  async function editMessage() {
+    if(editedMessageContent.trim() == ""){
+      console.log("Cancelled");
+      editingMessage = "";
+      editedMessageContent = "";
+    } else {
+      await updateDoc(doc(db, currentChatDetails.collection, currentChatDetails.docid, "messages", editingMessage), {
+        message: editedMessageContent,
+      });
+    
+      toast("Edited message");
+
+      for (var i = 0; i < cachedMessages.length; i += 2) {
+        if (cachedMessages[i] == currentChatDetails.docid) {
+          let editedIndex = cachedMessages[i + 1].findIndex((obj: Message) => obj.docName == editingMessage);
+          if(editedIndex != -1){
+            cachedMessages[i + 1][editedIndex].message = editedMessageContent;
+            messages = cachedMessages[i + 1];
+            editedMessageContent = "";
+            console.log(cachedMessages[i + 1][editedIndex]);
+          } else {
+            console.error("Couldn't find message");
+          }
+        }
+      }
+      
+      editingMessage = "";
+    }
+  }
 
   // Converts time to different units to be used for the relative counter
   function convertTime(inputTimestamp: Timestamp) {
@@ -868,6 +930,7 @@
   <!-- Sets the content security policy, another layer against XSS attacks and data injection -->
   <meta http-equiv="content-security-policy" />
 </svelte:head>
+<svelte:window on:beforeunload={handleBeforeUnload} />
 
 <!-- PC LAYOUT -->
 {#if !isMobile}
@@ -1195,6 +1258,7 @@
                       {/if}
 
                       <div class="flex gap-2 items-center">
+                        <!-- Username card -->
                         <HoverCard.Root>
                           <p class="text-sm">
                             {cachedUsers[
@@ -1221,6 +1285,7 @@
                             </p>
                           </HoverCard.Content>
                         </HoverCard.Root>
+                        <!-- PFP -->
                         <Avatar.Root class="scale-75">
                           <Avatar.Image
                             src={userData.pfpUrl}
@@ -1238,18 +1303,49 @@
 
                     <div class="flex w-full justify-between gap-2">
                       <!-- Actual message -->
-                      <p
+                      {#if editingMessage != message.docName}
+                        <p
                         class="self-start font-bold text-left wrap-break-word max-w-[90%]"
                         style="font-size: {defaultFontSize}"
                       >
-                        {message?.message}
-                      </p>
+                          {message?.message}
+                        </p>
+                        <DropdownMenu.Root>
+                          <DropdownMenu.Trigger
+                            ><Button><EllipsisVertical /></Button></DropdownMenu.Trigger
+                          >
+                          <DropdownMenu.Content>
+                            <DropdownMenu.Group>
+                              <DropdownMenu.Label>Message Settings</DropdownMenu.Label>
+                              <DropdownMenu.Separator />
+                              <DropdownMenu.Item><Button onclick={() =>  editingMessage = message.docName}>Edit message
+                              </Button></DropdownMenu.Item>
+                              <DropdownMenu.Item>Reply</DropdownMenu.Item>
+                              <DropdownMenu.Item>Pin</DropdownMenu.Item>
+                            </DropdownMenu.Group>
+                          </DropdownMenu.Content>
+                        </DropdownMenu.Root>
+                      {:else}
+                      <form onsubmit={editMessage} class="max-w-full">
+                        <Textarea
+                        class="self-start font-bold text-left h-max-fit max-w-[90%]"
+                        style="font-size: {defaultFontSize}" placeholder={message?.message} bind:value={editedMessageContent} onkeydown={(e) => 
+                        { if (e.keyCode == 13 && !e.shiftKey) {
+                          e.preventDefault();
+                          }
+                        }}
+                        />  
+                        <Button type="submit"><Check /></Button>
+                        <Button onclick={() => editingMessage = ""}><X /></Button>
+                      </form>
+                      {/if}
+                      
                       <!-- Message settings/controls (WIP DROPDOWN) -->
-                      <div>: (EDIT)</div>
+                      
                     </div>
                   </div>
                 </div>
-                <!-- Messages not send by user -->
+                <!-- Messages not sent by user -->
               {:else}
                 <!-- Sets it to the left side if it was not sent by the user -->
                 <div class="flex justify-start w-full">
@@ -1343,13 +1439,28 @@
                         </p>
                       {/if}
                     </div>
-                    <!-- Acutal message -->
-                    <p
-                      class="self-end font-bold text-right wrap-break-word max-w-full"
-                      style="font-size: {defaultFontSize}"
-                    >
-                      {message?.message}
-                    </p>
+                    <div class="flex w-full justify-between gap-2 pr-2">
+                      <!-- Actual message -->
+                      <DropdownMenu.Root>
+                        <DropdownMenu.Trigger
+                          ><Button><EllipsisVertical /></Button></DropdownMenu.Trigger
+                        >
+                        <DropdownMenu.Content>
+                          <DropdownMenu.Group>
+                            <DropdownMenu.Label>Message Settings</DropdownMenu.Label>
+                            <DropdownMenu.Separator />
+                            <DropdownMenu.Item>Reply</DropdownMenu.Item>
+                            <DropdownMenu.Item>Pin</DropdownMenu.Item>
+                          </DropdownMenu.Group>
+                        </DropdownMenu.Content>
+                      </DropdownMenu.Root>
+                      <p
+                        class="self-end font-bold text-right wrap-break-word max-w-[90%]"
+                        style="font-size: {defaultFontSize}"
+                      >
+                        {message?.message}
+                      </p>
+                  </div>
                   </div>
                 </div>
               {/if}
