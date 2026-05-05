@@ -62,7 +62,6 @@
     EllipsisVertical,
     Check,
     X,
-
   } from "@lucide/svelte";
   import { systemPrefersMode, toggleMode } from "mode-watcher";
 
@@ -234,8 +233,9 @@
     }
   });
 
-  function handleBeforeUnload(event){
+  function handleBeforeUnload() {
     // Set user as offline
+    console.log("bye");
   }
 
   type databaseUser = {
@@ -260,7 +260,9 @@
     uid: string;
     message: string;
     timeStamp: Timestamp;
+    replyTo: string;
     docName: string;
+    replyData: Message;
   };
 
   let gcList: Array<Chat> = $state([]);
@@ -410,6 +412,9 @@
 
   async function openChat(chatOpened: Chat) {
     // Sets some of the current details of the chat
+    replyingMessage = "";
+    replyData = {} as Message;
+
     centerPageMode = "chat";
     currentChatDetails.name = chatOpened.chatName;
     currentChatDetails.photo = chatOpened.photoURL;
@@ -471,7 +476,14 @@
               chatOpened.docId == currentChatDetails.docid
             ) {
               await cacheUser((change.doc.data() as Message).uid);
-              messages.push({docName: change.doc.id, ...change.doc.data() as Message});
+              messages.push({
+                docName: change.doc.id,
+                ...change.doc.data(),
+                replyData: (await getReplyData(
+                  change.doc.data().replyTo,
+                  change.doc.data().replyData,
+                )) as Message,
+              } as Message);
               console.log("MESSAGE LOADED");
               messages.sort(
                 (a, b) => a.timeStamp.seconds - b.timeStamp.seconds,
@@ -488,9 +500,15 @@
               }
               // Even if the chat isn't open, it'll add it to that chats cache
               // LATER - HIGHLIGHT THE CHAT BECAUSE IT HAS UNREAD MESSAGES
-            } else if (change.type === "added" && chatOpened.docId != currentChatDetails.docid) {
+            } else if (
+              change.type === "added" &&
+              chatOpened.docId != currentChatDetails.docid
+            ) {
               await cacheUser((change.doc.data() as Message).uid);
-              let newMessage = {docName: change.doc.id, ...change.doc.data() as Message};
+              let newMessage = {
+                docName: change.doc.id,
+                ...change.doc.data(),
+              } as Message;
               for (var i = 0; i < cachedMessages.length; i += 2) {
                 if (cachedMessages[i] == chatOpened.docId) {
                   cachedMessages[i + 1].push(newMessage);
@@ -499,23 +517,33 @@
                   );
                 }
               }
-            } else if (change.type === "modified"){
-              if(chatOpened.docId == currentChatDetails.docid){
+            } else if (change.type === "modified") {
+              if (chatOpened.docId == currentChatDetails.docid) {
                 for (var i = 0; i < cachedMessages.length; i += 2) {
                   if (cachedMessages[i] == chatOpened.docId) {
-                    let editedIndex = cachedMessages[i + 1].findIndex((obj: Message) => obj.docName == change.doc.id);
-                    if(editedIndex != -1){
-                      cachedMessages[i + 1][editedIndex] = {docName: change.doc.id, ...change.doc.data() as Message};
+                    let editedIndex = cachedMessages[i + 1].findIndex(
+                      (obj: Message) => obj.docName == change.doc.id,
+                    );
+                    if (editedIndex != -1) {
+                      cachedMessages[i + 1][editedIndex] = {
+                        docName: change.doc.id,
+                        ...change.doc.data(),
+                      } as Message;
                     }
                     messages = cachedMessages[i + 1];
                   }
                 }
-              } else if(chatOpened.docId != currentChatDetails.docid){
+              } else if (chatOpened.docId != currentChatDetails.docid) {
                 for (var i = 0; i < cachedMessages.length; i += 2) {
                   if (cachedMessages[i] == chatOpened.docId) {
-                    let editedIndex = cachedMessages[i + 1].findIndex((obj: Message) => obj.docName == change.doc.id);
-                    if(editedIndex != -1){
-                      cachedMessages[i + 1][editedIndex] = {docName: change.doc.id, ...change.doc.data() as Message};
+                    let editedIndex = cachedMessages[i + 1].findIndex(
+                      (obj: Message) => obj.docName == change.doc.id,
+                    );
+                    if (editedIndex != -1) {
+                      cachedMessages[i + 1][editedIndex] = {
+                        docName: change.doc.id,
+                        ...change.doc.data(),
+                      } as Message;
                     }
                   }
                 }
@@ -858,21 +886,32 @@
 
   // Edit a message
   async function editMessage() {
-    if(editedMessageContent.trim() == ""){
+    if (editedMessageContent.trim() == "") {
       console.log("Cancelled");
       editingMessage = "";
       editedMessageContent = "";
     } else {
-      await updateDoc(doc(db, currentChatDetails.collection, currentChatDetails.docid, "messages", editingMessage), {
-        message: editedMessageContent,
-      });
-    
+      await updateDoc(
+        doc(
+          db,
+          currentChatDetails.collection,
+          currentChatDetails.docid,
+          "messages",
+          editingMessage,
+        ),
+        {
+          message: editedMessageContent,
+        },
+      );
+
       toast("Edited message");
 
       for (var i = 0; i < cachedMessages.length; i += 2) {
         if (cachedMessages[i] == currentChatDetails.docid) {
-          let editedIndex = cachedMessages[i + 1].findIndex((obj: Message) => obj.docName == editingMessage);
-          if(editedIndex != -1){
+          let editedIndex = cachedMessages[i + 1].findIndex(
+            (obj: Message) => obj.docName == editingMessage,
+          );
+          if (editedIndex != -1) {
             cachedMessages[i + 1][editedIndex].message = editedMessageContent;
             messages = cachedMessages[i + 1];
             editedMessageContent = "";
@@ -882,9 +921,72 @@
           }
         }
       }
-      
+
       editingMessage = "";
     }
+  }
+
+  let replyingMessage = $state("");
+  let replyData: Message = $state({} as Message);
+
+  async function getReplyData(replyDoc: string, repliedTo: Message) {
+    if (
+      cachedMessages[
+        cachedMessages.findIndex((obj: Message) => obj.docName == replyDoc)
+      ]
+    ) {
+      replyData =
+        cachedMessages[
+          cachedMessages.findIndex((obj: Message) => obj.docName == replyDoc)
+        ];
+
+      repliedTo.replyData = replyData;
+      return replyData;
+    } else {
+      let docData = await getDoc(
+        doc(
+          db,
+          currentChatDetails.collection,
+          currentChatDetails.docid,
+          "messages",
+          replyDoc,
+        ),
+      );
+      replyData = { docName: docData.id, ...docData.data() } as Message;
+      repliedTo.replyData = replyData;
+      return replyData;
+    }
+  }
+
+  // Replies to a message
+  async function reply() {
+    if (formMessage.trim() != "") {
+      let stamp = await createCurrentTimestamp();
+      let docRef = await addDoc(
+        collection(
+          db,
+          messagesRef.chatCollection,
+          messagesRef.docId,
+          "messages",
+        ),
+        {
+          message: formMessage,
+          timeStamp: stamp,
+          uid: user?.uid,
+          replyTo: replyingMessage,
+        },
+      );
+
+      formMessage = "";
+      replyingMessage = "";
+      replyData = {} as Message;
+
+      document.getElementById("inputFocus")?.focus();
+      await wait(30);
+      scroll.scrollToBottom();
+    }
+
+    document.getElementById("inputFocus")?.focus();
   }
 
   // Converts time to different units to be used for the relative counter
@@ -1217,6 +1319,45 @@
                 <!-- Sets it to the right side if it was sent by the user -->
                 <div class="flex justify-end w-full">
                   <!-- Container for the entire message box -->
+                  <!-- Reply Box -->
+                  {#if message.replyTo}
+                    <div
+                      class="flex outline w-full h-15 rounded-sm items-center gap-4"
+                    >
+                      Replying to:
+                      <Avatar.Root>
+                        <Avatar.Image
+                          src={cachedUsers[
+                            cachedUsers.findIndex(
+                              async (obj: databaseUser) =>
+                                obj.uid == message?.replyData?.uid,
+                            )
+                          ]?.pfpUrl}
+                        />
+                        <Avatar.Fallback
+                          >{cachedUsers[
+                            cachedUsers.findIndex(
+                              (obj: databaseUser) =>
+                                obj.uid == message?.replyData?.uid,
+                            )
+                          ]?.displayName.substring(0, 1)}</Avatar.Fallback
+                        >
+                      </Avatar.Root>
+                      {cachedUsers[
+                        cachedUsers.findIndex(
+                          (obj: databaseUser) =>
+                            obj.uid == message?.replyData?.uid,
+                        )
+                      ]?.displayName} (@{cachedUsers[
+                        cachedUsers.findIndex(
+                          (obj: databaseUser) =>
+                            obj.uid == message?.replyData?.uid,
+                        )
+                      ]?.username}):
+
+                      {message?.replyData?.message}
+                    </div>
+                  {/if}
                   <div
                     class="flex flex-col outline w-100 rounded-2xl p-2 items-end gap-1"
                     in:fade|global={{ delay: i * 20, duration: 600 }}
@@ -1305,43 +1446,58 @@
                       <!-- Actual message -->
                       {#if editingMessage != message.docName}
                         <p
-                        class="self-start font-bold text-left wrap-break-word max-w-[90%]"
-                        style="font-size: {defaultFontSize}"
-                      >
+                          class="self-start font-bold text-left wrap-break-word max-w-[90%]"
+                          style="font-size: {defaultFontSize}"
+                        >
                           {message?.message}
                         </p>
                         <DropdownMenu.Root>
                           <DropdownMenu.Trigger
-                            ><Button><EllipsisVertical /></Button></DropdownMenu.Trigger
+                            ><Button><EllipsisVertical /></Button
+                            ></DropdownMenu.Trigger
                           >
                           <DropdownMenu.Content>
                             <DropdownMenu.Group>
-                              <DropdownMenu.Label>Message Settings</DropdownMenu.Label>
+                              <DropdownMenu.Label
+                                >Message Settings</DropdownMenu.Label
+                              >
                               <DropdownMenu.Separator />
-                              <DropdownMenu.Item><Button onclick={() =>  editingMessage = message.docName}>Edit message
-                              </Button></DropdownMenu.Item>
-                              <DropdownMenu.Item>Reply</DropdownMenu.Item>
+                              <DropdownMenu.Item
+                                onclick={() =>
+                                  (editingMessage = message.docName)}
+                                >Edit message</DropdownMenu.Item
+                              >
+                              <DropdownMenu.Item
+                                onclick={() => {
+                                  replyingMessage = message.docName;
+                                  getReplyData(replyingMessage, message);
+                                }}>Reply</DropdownMenu.Item
+                              >
                               <DropdownMenu.Item>Pin</DropdownMenu.Item>
                             </DropdownMenu.Group>
                           </DropdownMenu.Content>
                         </DropdownMenu.Root>
                       {:else}
-                      <form onsubmit={editMessage} class="max-w-full">
-                        <Textarea
-                        class="self-start font-bold text-left h-max-fit max-w-[90%]"
-                        style="font-size: {defaultFontSize}" placeholder={message?.message} bind:value={editedMessageContent} onkeydown={(e) => 
-                        { if (e.keyCode == 13 && !e.shiftKey) {
-                          e.preventDefault();
-                          }
-                        }}
-                        />  
-                        <Button type="submit"><Check /></Button>
-                        <Button onclick={() => editingMessage = ""}><X /></Button>
-                      </form>
+                        <form onsubmit={editMessage} class="max-w-full">
+                          <Textarea
+                            class="self-start font-bold text-left h-max-fit max-w-[90%]"
+                            style="font-size: {defaultFontSize}"
+                            placeholder={message?.message}
+                            bind:value={editedMessageContent}
+                            onkeydown={(e) => {
+                              if (e.keyCode == 13 && !e.shiftKey) {
+                                e.preventDefault();
+                              }
+                            }}
+                          />
+                          <Button type="submit"><Check /></Button>
+                          <Button onclick={() => (editingMessage = "")}
+                            ><X /></Button
+                          >
+                        </form>
                       {/if}
-                      
+
                       <!-- Message settings/controls (WIP DROPDOWN) -->
-                      
                     </div>
                   </div>
                 </div>
@@ -1443,13 +1599,21 @@
                       <!-- Actual message -->
                       <DropdownMenu.Root>
                         <DropdownMenu.Trigger
-                          ><Button><EllipsisVertical /></Button></DropdownMenu.Trigger
+                          ><Button><EllipsisVertical /></Button
+                          ></DropdownMenu.Trigger
                         >
                         <DropdownMenu.Content>
                           <DropdownMenu.Group>
-                            <DropdownMenu.Label>Message Settings</DropdownMenu.Label>
+                            <DropdownMenu.Label
+                              >Message Settings</DropdownMenu.Label
+                            >
                             <DropdownMenu.Separator />
-                            <DropdownMenu.Item>Reply</DropdownMenu.Item>
+                            <DropdownMenu.Item
+                              onclick={() => {
+                                replyingMessage = message.docName;
+                                getReplyData(replyingMessage, message);
+                              }}>Reply</DropdownMenu.Item
+                            >
                             <DropdownMenu.Item>Pin</DropdownMenu.Item>
                           </DropdownMenu.Group>
                         </DropdownMenu.Content>
@@ -1460,32 +1624,84 @@
                       >
                         {message?.message}
                       </p>
-                  </div>
+                    </div>
                   </div>
                 </div>
               {/if}
             {/each}
           </div>
           <!-- Bottom bar -->
-          <div class="justify-self-end w-full border h-25">
-            <form
-              onsubmit={sendMessage}
-              class="flex w-full h-full items-center"
-            >
-              <Input
-                id="inputFocus"
-                type="message"
-                placeholder="Message"
-                class="max-w-full h-15"
-                bind:value={formMessage}
-                autocomplete="off"
-              />
-              <Button type="submit" class="h-15 w-15">Send</Button>
-              <Button
-                class="h-15 w-15 text-2xl"
-                onclick={() => scroll.scrollToBottom()}>↓</Button
+          <div class="justify-self-end w-full border h-35">
+            {#if replyingMessage.trim() == ""}
+              <form
+                onsubmit={sendMessage}
+                class="flex w-full h-full items-center"
               >
-            </form>
+                <Input
+                  id="inputFocus"
+                  type="message"
+                  placeholder="Message"
+                  class="max-w-full h-15"
+                  bind:value={formMessage}
+                  autocomplete="off"
+                />
+                <Button type="submit" class="h-15 w-15">Send</Button>
+                <Button
+                  class="h-15 w-15 text-2xl"
+                  onclick={() => scroll.scrollToBottom()}>↓</Button
+                >
+              </form>
+            {:else}
+              <form class="flex flex-col w-full" onsubmit={reply}>
+                <div
+                  class="flex outline w-full h-15 rounded-sm items-center gap-4"
+                >
+                  Replying to:
+                  <Avatar.Root>
+                    <Avatar.Image
+                      src={cachedUsers[
+                        cachedUsers.findIndex(
+                          (obj: databaseUser) => obj.uid == replyData?.uid,
+                        )
+                      ]?.pfpUrl}
+                    />
+                    <Avatar.Fallback
+                      >{cachedUsers[
+                        cachedUsers.findIndex(
+                          (obj: databaseUser) => obj.uid == replyData?.uid,
+                        )
+                      ]?.displayName.substring(0, 1)}</Avatar.Fallback
+                    >
+                  </Avatar.Root>
+                  {cachedUsers[
+                    cachedUsers.findIndex(
+                      (obj: databaseUser) => obj.uid == replyData?.uid,
+                    )
+                  ]?.displayName} (@{cachedUsers[
+                    cachedUsers.findIndex(
+                      (obj: databaseUser) => obj.uid == replyData?.uid,
+                    )
+                  ]?.username}):
+
+                  {replyData?.message}
+                </div>
+                <div class="flex flex-row w-full">
+                  <Input
+                    id="inputFocus"
+                    type="message"
+                    placeholder="Message"
+                    class="max-w-full h-15"
+                    bind:value={formMessage}
+                    autocomplete="off"
+                  />
+                  <Button onclick={reply} class="h-15 w-15">Reply</Button>
+                  <Button
+                    class="h-15 w-15 text-2xl"
+                    onclick={() => scroll.scrollToBottom()}>↓</Button
+                  >
+                </div>
+              </form>
+            {/if}
           </div>
         </div>
       {:else if centerPageMode == "friends"}
