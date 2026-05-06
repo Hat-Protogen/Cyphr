@@ -12,7 +12,7 @@
   import { ScrollArea } from "$lib/components/ui/scroll-area/index.js";
   import { Textarea } from "$lib/components/ui/textarea/index.js";
 
-  import { fade, slide } from "svelte/transition";
+  import { fade } from "svelte/transition";
 
   // Firebase authentication(sign in, create new, sign in with google)
   import {
@@ -21,9 +21,8 @@
     signInWithPopup,
     signOut,
     onAuthStateChanged,
-    EmailAuthProvider,
-    linkWithCredential,
     type User,
+    type Unsubscribe,
   } from "firebase/auth";
   // Which projects auth to use
   import { db, auth, googleProvider } from "$lib/firebase";
@@ -49,7 +48,7 @@
     where,
   } from "firebase/firestore";
 
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
 
   import {
     SunIcon,
@@ -64,7 +63,7 @@
     X,
     Reply,
   } from "@lucide/svelte";
-  import { systemPrefersMode, toggleMode } from "mode-watcher";
+  import { toggleMode } from "mode-watcher";
 
   import { ScrollState } from "runed";
   //#endregion
@@ -233,12 +232,6 @@
       currentMoment = Timestamp.now().seconds;
     }
   });
-
-  function handleBeforeUnload() {
-    // Set user as offline
-    console.log("bye");
-    unsub();
-  }
 
   type databaseUser = {
     displayName: string;
@@ -412,8 +405,18 @@
     centerPageMode = "friends";
   }
 
+  // Equivalent of "offmount";
+  onDestroy(() => {
+    console.log("bye");
+    unsubs.forEach((unsub) => unsub());
+    unsubs = [];
+  });
+
+  let unsubs: Unsubscribe[] = $state([]);
+
   async function openChat(chatOpened: Chat) {
     // Sets some of the current details of the chat
+
     replyingMessage = "";
     replyData = {} as Message;
 
@@ -439,6 +442,17 @@
 
     for (var i = 0; i < cachedMessages.length; i += 2) {
       if (cachedMessages[i] == chatOpened.docId) {
+        let tempList = $state(new Set());
+        let filteredArr = await cachedMessages[i + 1].filter((el: Message) => {
+          const duplicate = tempList.has(el.docName);
+          tempList.add(el.docName);
+          return !duplicate;
+        });
+        cachedMessages[i + 1] = filteredArr;
+        cachedMessages[i + 1].sort(
+          (a: Message, b: Message) => a.timeStamp.seconds - b.timeStamp.seconds,
+        );
+
         messages = cachedMessages[i + 1];
         console.log("LOADED CACHED MESSAGES");
         loaded = true;
@@ -455,7 +469,7 @@
       let usersInChat = chatOpened.allowedUIDs;
 
       // open listener
-      const unsub = onSnapshot(
+      let unsub = onSnapshot(
         // Query for what it wants to load
         query(
           collection(
@@ -471,8 +485,6 @@
           messagesQuery = messagesQuery.concat(snapshot.docs);
           // What it will do every time a new thing is added to that query
           snapshot.docChanges().forEach(async (change) => {
-            // Need to make sure the changes are from the CURRENT DOC to add
-            // Somehow give each snapshot an ID
             if (
               change.type === "added" &&
               chatOpened.docId == currentChatDetails.docid
@@ -482,9 +494,9 @@
                 docName: change.doc.id,
                 ...change.doc.data(),
               } as Message;
-              if(docData.replyTo){
+              if (docData.replyTo) {
                 docData.replyData = (await getReplyData(
-                  docData.replyTo
+                  docData.replyTo,
                 )) as Message;
               }
 
@@ -514,9 +526,9 @@
                 docName: change.doc.id,
                 ...change.doc.data(),
               } as Message;
-              if(newMessage.replyTo){
+              if (newMessage.replyTo) {
                 newMessage.replyData = (await getReplyData(
-                  newMessage.replyTo
+                  newMessage.replyTo,
                 )) as Message;
               }
               for (var i = 0; i < cachedMessages.length; i += 2) {
@@ -558,16 +570,18 @@
                   }
                 }
               }
-            } else if(change.type === "removed"){
-              if(chatOpened.docId == currentChatDetails.docid){
+            } else if (change.type === "removed") {
+              if (chatOpened.docId == currentChatDetails.docid) {
                 // remove from cache, remove from current messagescoo
-              } else if(chatOpened.docId != currentChatDetails.docid){
+              } else if (chatOpened.docId != currentChatDetails.docid) {
                 // remove from cache
               }
             }
           });
         },
       );
+
+      unsubs.push(unsub);
 
       messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
 
@@ -697,10 +711,16 @@
 
   // Delete a chat
   let deleteChatNameConfirm = $state("");
-  async function deleteChat(chatToDelete: Chat) {
+  async function deleteChat(chatToDelete: any) {
     if (deleteChatNameConfirm == chatToDelete.chatName) {
       await deleteDoc(doc(db, chatToDelete.chatCollection, chatToDelete.docId));
       toast("Chat deleted");
+      for (var i = 0; i < gcList.length; i++) {
+        if (gcList[i].docId == chatToDelete.docId) {
+          gcList.splice(i, 1);
+        }
+      }
+      centerPageMode = "home";
     } else {
       toast("Chat name typed incorrectly");
     }
@@ -942,8 +962,16 @@
     }
   }
 
-  async function deleteMessage(message: Message){
-    await deleteDoc(doc(db, currentChatDetails.collection, currentChatDetails.docid, "messages", message.docName));
+  async function deleteMessage(message: Message) {
+    await deleteDoc(
+      doc(
+        db,
+        currentChatDetails.collection,
+        currentChatDetails.docid,
+        "messages",
+        message.docName,
+      ),
+    );
     toast("deleted message");
   }
 
@@ -1052,7 +1080,6 @@
   <!-- Sets the content security policy, another layer against XSS attacks and data injection -->
   <meta http-equiv="content-security-policy" />
 </svelte:head>
-<svelte:window on:beforeunload={handleBeforeUnload} />
 
 <!-- PC LAYOUT -->
 {#if !isMobile}
@@ -1163,7 +1190,7 @@
   {:else if user != undefined && userData != undefined}
     <!-- WHOLE PAGE DIV -->
     <div
-      class="flex w-full h-dvh justify-between"
+      class="flex w-full h-dvh justify-between overflow-clip"
       in:fade={{ duration: 600 }}
       out:fade={{ duration: 200 }}
     >
@@ -1206,7 +1233,7 @@
               <Button
                 class="flex p-2 min-h-12 h-auto w-full bg-ring"
                 variant="default"
-                onclick={() => openChat(chat)}
+                onclick={async () => await openChat(chat)}
               >
                 <div class="flex place-items-start items-center w-full gap-3">
                   <Avatar.Root>
@@ -1339,11 +1366,14 @@
                 <!-- Sets it to the right side if it was sent by the user -->
                 <!-- Reply Box -->
                 {#if message.replyTo}
-                <div class="w-full min-h-5"></div>
+                  <div class="w-full min-h-5"></div>
                   <div
-                    class={{'flex outline w-100 min-h-fit rounded-sm items-center gap-4 h-fit p-2 self-end scale-95 bg-input' : true, 'bg-ring ' : message.replyData?.uid == userData.uid }}
+                    class={{
+                      "flex outline w-100 min-h-fit rounded-sm items-center gap-4 h-fit p-2 self-end scale-95 bg-input": true,
+                      "bg-ring ": message.replyData?.uid == userData.uid,
+                    }}
                   >
-                    <Reply/>
+                    <Reply />
                     <Avatar.Root>
                       <Avatar.Image
                         src={cachedUsers[
@@ -1363,25 +1393,38 @@
                       >
                     </Avatar.Root>
                     <div class="flex flex-col w-full">
-                      <p class={{'wrap-anywhere text-primary' : true, 'text-white' : message.replyData?.uid == userData.uid }}>{cachedUsers[
-                        cachedUsers.findIndex(
-                          (obj: databaseUser) =>
-                            obj.uid == message?.replyData?.uid,
-                        )
-                      ]?.displayName} (@{cachedUsers[
-                        cachedUsers.findIndex(
-                          (obj: databaseUser) =>
-                            obj.uid == message?.replyData?.uid,
-                        )
-                      ]?.username}):
+                      <p
+                        class={{
+                          "wrap-anywhere text-primary": true,
+                          "text-white": message.replyData?.uid == userData.uid,
+                        }}
+                      >
+                        {cachedUsers[
+                          cachedUsers.findIndex(
+                            (obj: databaseUser) =>
+                              obj.uid == message?.replyData?.uid,
+                          )
+                        ]?.displayName} (@{cachedUsers[
+                          cachedUsers.findIndex(
+                            (obj: databaseUser) =>
+                              obj.uid == message?.replyData?.uid,
+                          )
+                        ]?.username}):
                       </p>
-                      <p class={{'wrap-anywhere w-full text-primary' : true, 'text-white' : message.replyData?.uid == userData.uid }}>{message?.replyData?.message}</p>
+                      <p
+                        class={{
+                          "wrap-anywhere w-full text-primary": true,
+                          "text-white": message.replyData?.uid == userData.uid,
+                        }}
+                      >
+                        {message?.replyData?.message}
+                      </p>
                     </div>
                   </div>
                 {/if}
                 <div class="flex justify-end w-full">
                   <!-- Container for the entire message box -->
-                   
+
                   <div
                     class="flex flex-col outline w-100 rounded-2xl p-2 items-end gap-1"
                     in:fade|global={{ delay: i * 20, duration: 600 }}
@@ -1473,8 +1516,7 @@
                           class="self-start font-bold text-left wrap-break-word max-w-[90%]"
                           style="font-size: {defaultFontSize}"
                         >
-                        {message.message}
-                          
+                          {message.message}
                         </p>
                         <DropdownMenu.Root>
                           <DropdownMenu.Trigger
@@ -1499,7 +1541,10 @@
                                 }}>Reply</DropdownMenu.Item
                               >
                               <DropdownMenu.Item>Pin</DropdownMenu.Item>
-                              <DropdownMenu.Item onclick={() => deleteMessage(message)}>Delete</DropdownMenu.Item>
+                              <DropdownMenu.Item
+                                onclick={() => deleteMessage(message)}
+                                >Delete</DropdownMenu.Item
+                              >
                             </DropdownMenu.Group>
                           </DropdownMenu.Content>
                         </DropdownMenu.Root>
@@ -1527,48 +1572,51 @@
                 </div>
                 <!-- Messages not sent by user -->
               {:else}
-              {#if message.replyTo}
-              <div class="w-full min-h-5"></div>
-                
-                <div
-                  class="flex outline w-100 min-h-fit rounded-sm items-center gap-4 h-fit p-2 self-start scale-95 opacity-85"
-                >
-                  <Reply />
-                  <Avatar.Root>
-                    <Avatar.Image
-                      src={cachedUsers[
-                        cachedUsers.findIndex(
-                          (obj: databaseUser) =>
-                            obj.uid == message?.replyData?.uid,
-                        )
-                      ]?.pfpUrl}
-                    />
-                    <Avatar.Fallback
-                      >{cachedUsers[
-                        cachedUsers.findIndex(
-                          (obj: databaseUser) =>
-                            obj.uid == message?.replyData?.uid,
-                        )
-                      ]?.displayName.substring(0, 1)}</Avatar.Fallback
-                    >
-                  </Avatar.Root>
-                  <div class="flex flex-col w-full">
-                    <p class="text-gray-500 wrap-anywhere">{cachedUsers[
-                      cachedUsers.findIndex(
-                        (obj: databaseUser) =>
-                          obj.uid == message?.replyData?.uid,
-                      )
-                    ]?.displayName} (@{cachedUsers[
-                      cachedUsers.findIndex(
-                        (obj: databaseUser) =>
-                          obj.uid == message?.replyData?.uid,
-                      )
-                    ]?.username}):
-                    </p>
-                    <p class="wrap-anywhere w-full text-gray-500">{message?.replyData?.message}</p>
+                {#if message.replyTo}
+                  <div class="w-full min-h-5"></div>
+
+                  <div
+                    class="flex outline w-100 min-h-fit rounded-sm items-center gap-4 h-fit p-2 self-start scale-95 opacity-85"
+                  >
+                    <Reply />
+                    <Avatar.Root>
+                      <Avatar.Image
+                        src={cachedUsers[
+                          cachedUsers.findIndex(
+                            (obj: databaseUser) =>
+                              obj.uid == message?.replyData?.uid,
+                          )
+                        ]?.pfpUrl}
+                      />
+                      <Avatar.Fallback
+                        >{cachedUsers[
+                          cachedUsers.findIndex(
+                            (obj: databaseUser) =>
+                              obj.uid == message?.replyData?.uid,
+                          )
+                        ]?.displayName.substring(0, 1)}</Avatar.Fallback
+                      >
+                    </Avatar.Root>
+                    <div class="flex flex-col w-full">
+                      <p class="text-gray-500 wrap-anywhere">
+                        {cachedUsers[
+                          cachedUsers.findIndex(
+                            (obj: databaseUser) =>
+                              obj.uid == message?.replyData?.uid,
+                          )
+                        ]?.displayName} (@{cachedUsers[
+                          cachedUsers.findIndex(
+                            (obj: databaseUser) =>
+                              obj.uid == message?.replyData?.uid,
+                          )
+                        ]?.username}):
+                      </p>
+                      <p class="wrap-anywhere w-full text-gray-500">
+                        {message?.replyData?.message}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              {/if}
+                {/if}
                 <!-- Sets it to the left side if it was not sent by the user -->
                 <div class="flex justify-start w-full">
                   <!-- Container for the entire message box -->
@@ -1684,7 +1732,7 @@
                           </DropdownMenu.Group>
                         </DropdownMenu.Content>
                       </DropdownMenu.Root>
-                      
+
                       <p
                         class="self-end font-bold text-right wrap-break-word max-w-[90%]"
                         style="font-size: {defaultFontSize}"
@@ -1704,6 +1752,10 @@
                 onsubmit={sendMessage}
                 class="flex w-full h-full items-center"
               >
+                <Button
+                  class="h-15 w-15 text-2xl"
+                  onclick={() => scroll.scrollToBottom()}>↓</Button
+                >
                 <Input
                   id="inputFocus"
                   type="message"
@@ -1713,10 +1765,6 @@
                   autocomplete="off"
                 />
                 <Button type="submit" class="h-15 w-15">Send</Button>
-                <Button
-                  class="h-15 w-15 text-2xl"
-                  onclick={() => scroll.scrollToBottom()}>↓</Button
-                >
               </form>
             {:else}
               <form class="flex flex-col w-full" onsubmit={reply}>
@@ -1751,8 +1799,13 @@
                   ]?.username}):
 
                   {replyData?.message}
+                  <Button onclick={() => (replyingMessage = "")}>X</Button>
                 </div>
                 <div class="flex flex-row w-full">
+                  <Button
+                    class="h-15 w-15 text-2xl"
+                    onclick={() => scroll.scrollToBottom()}>↓</Button
+                  >
                   <Input
                     id="inputFocus"
                     type="message"
@@ -1762,10 +1815,6 @@
                     autocomplete="off"
                   />
                   <Button onclick={reply} class="h-15 w-15">Reply</Button>
-                  <Button
-                    class="h-15 w-15 text-2xl"
-                    onclick={() => scroll.scrollToBottom()}>↓</Button
-                  >
                 </div>
               </form>
             {/if}
@@ -1860,9 +1909,23 @@
       {/if}
 
       <!-- RIGHT SIDEBAR -->
-      <div class="flex-col h-full w-140 min-w-fit border p-4 gap-20">
+      <div class="flex-col h-full max-w-100 border p-4 gap-20">
         <!-- Top bar -->
         <div class="flex justify-end align-middle gap-2">
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger
+              ><Button>Settings</Button></DropdownMenu.Trigger
+            >
+            <DropdownMenu.Content>
+              <DropdownMenu.Group>
+                <DropdownMenu.Label>Settings</DropdownMenu.Label>
+                <DropdownMenu.Separator />
+                <DropdownMenu.Item>Account</DropdownMenu.Item>
+                <DropdownMenu.Item>Set picture</DropdownMenu.Item>
+                <DropdownMenu.Item>Change name</DropdownMenu.Item>
+              </DropdownMenu.Group>
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
           <Button onclick={toggleMode} variant="outline" size="icon">
             <SunIcon
               class="h-[1.2rem] w-[1.2rem] scale-100 rotate-0 transition-all! dark:scale-0 dark:-rotate-90"
@@ -1891,10 +1954,12 @@
                     {#each cachedUsers as savedUser}
                       {#if savedUser.uid == user}
                         <div
-                          class="flex justify-between border rounded-sm items-center p-5"
+                          class="flex justify-between border rounded-sm items-center p-5 wrap-break-word"
                         >
                           <p class="text-2xl">{savedUser.displayName}</p>
-                          <p class="text-gray-500">@{savedUser.username}</p>
+                          <p class="wrap-break-word text-gray-500 w-2">
+                            @{savedUser.username}
+                          </p>
                           <Button
                             variant="destructive"
                             class="h-10 w-10"
@@ -1933,7 +1998,25 @@
                 <Button>Delete chat</Button>
               </Dialog.Trigger>
               <Dialog.Content>
-                <div></div>
+                <div>Are you sure you want to do this?</div>
+                <p>This chat gets deleted forever, no takebacks</p>
+                <p>Type the chat's name to confirm</p>
+                <Input
+                  bind:value={deleteChatNameConfirm}
+                  placeholder={currentChatDetails.name}
+                ></Input>
+                <div class="w-full flex justify-between">
+                  <Dialog.Close>
+                    <Button onclick={() => deleteChat(messagesRef)}>
+                      Confirm
+                    </Button>
+                  </Dialog.Close>
+                  <Dialog.Close>
+                    <Button onclick={() => (deleteChatNameConfirm = "")}>
+                      Cancel
+                    </Button>
+                  </Dialog.Close>
+                </div>
               </Dialog.Content>
             </Dialog.Root>
 
@@ -1957,9 +2040,9 @@
           <ScrollArea
             type="scroll"
             orientation="vertical"
-            class="border rounded-md h-200 w-full"
+            class="border rounded-md max-h-[80%] w-full overflow-y-scroll"
           >
-            <div class="flex flex-col p-4 gap-2 h-200">
+            <div class="flex flex-col p-4 gap-2 h-full">
               <div>Users in chat</div>
               <Separator />
               {#each usersInChat as user}
