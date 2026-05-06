@@ -62,6 +62,7 @@
     EllipsisVertical,
     Check,
     X,
+    Reply,
   } from "@lucide/svelte";
   import { systemPrefersMode, toggleMode } from "mode-watcher";
 
@@ -236,6 +237,7 @@
   function handleBeforeUnload() {
     // Set user as offline
     console.log("bye");
+    unsub();
   }
 
   type databaseUser = {
@@ -476,14 +478,17 @@
               chatOpened.docId == currentChatDetails.docid
             ) {
               await cacheUser((change.doc.data() as Message).uid);
-              messages.push({
+              let docData = {
                 docName: change.doc.id,
                 ...change.doc.data(),
-                replyData: (await getReplyData(
-                  change.doc.data().replyTo,
-                  change.doc.data().replyData,
-                )) as Message,
-              } as Message);
+              } as Message;
+              if(docData.replyTo){
+                docData.replyData = (await getReplyData(
+                  docData.replyTo
+                )) as Message;
+              }
+
+              messages.push(docData);
               console.log("MESSAGE LOADED");
               messages.sort(
                 (a, b) => a.timeStamp.seconds - b.timeStamp.seconds,
@@ -509,6 +514,11 @@
                 docName: change.doc.id,
                 ...change.doc.data(),
               } as Message;
+              if(newMessage.replyTo){
+                newMessage.replyData = (await getReplyData(
+                  newMessage.replyTo
+                )) as Message;
+              }
               for (var i = 0; i < cachedMessages.length; i += 2) {
                 if (cachedMessages[i] == chatOpened.docId) {
                   cachedMessages[i + 1].push(newMessage);
@@ -547,6 +557,12 @@
                     }
                   }
                 }
+              }
+            } else if(change.type === "removed"){
+              if(chatOpened.docId == currentChatDetails.docid){
+                // remove from cache, remove from current messagescoo
+              } else if(chatOpened.docId != currentChatDetails.docid){
+                // remove from cache
               }
             }
           });
@@ -926,10 +942,15 @@
     }
   }
 
+  async function deleteMessage(message: Message){
+    await deleteDoc(doc(db, currentChatDetails.collection, currentChatDetails.docid, "messages", message.docName));
+    toast("deleted message");
+  }
+
   let replyingMessage = $state("");
   let replyData: Message = $state({} as Message);
 
-  async function getReplyData(replyDoc: string, repliedTo: Message) {
+  async function getReplyData(replyDoc: string) {
     if (
       cachedMessages[
         cachedMessages.findIndex((obj: Message) => obj.docName == replyDoc)
@@ -940,7 +961,6 @@
           cachedMessages.findIndex((obj: Message) => obj.docName == replyDoc)
         ];
 
-      repliedTo.replyData = replyData;
       return replyData;
     } else {
       let docData = await getDoc(
@@ -953,7 +973,7 @@
         ),
       );
       replyData = { docName: docData.id, ...docData.data() } as Message;
-      repliedTo.replyData = replyData;
+      cacheUser(replyData.uid);
       return replyData;
     }
   }
@@ -1317,33 +1337,33 @@
               <!-- Messages sent by user -->
               {#if message.uid == user.uid}
                 <!-- Sets it to the right side if it was sent by the user -->
-                <div class="flex justify-end w-full">
-                  <!-- Container for the entire message box -->
-                  <!-- Reply Box -->
-                  {#if message.replyTo}
-                    <div
-                      class="flex outline w-full h-15 rounded-sm items-center gap-4"
-                    >
-                      Replying to:
-                      <Avatar.Root>
-                        <Avatar.Image
-                          src={cachedUsers[
-                            cachedUsers.findIndex(
-                              async (obj: databaseUser) =>
-                                obj.uid == message?.replyData?.uid,
-                            )
-                          ]?.pfpUrl}
-                        />
-                        <Avatar.Fallback
-                          >{cachedUsers[
-                            cachedUsers.findIndex(
-                              (obj: databaseUser) =>
-                                obj.uid == message?.replyData?.uid,
-                            )
-                          ]?.displayName.substring(0, 1)}</Avatar.Fallback
-                        >
-                      </Avatar.Root>
-                      {cachedUsers[
+                <!-- Reply Box -->
+                {#if message.replyTo}
+                <div class="w-full min-h-5"></div>
+                  <div
+                    class={{'flex outline w-100 min-h-fit rounded-sm items-center gap-4 h-fit p-2 self-end scale-95 bg-input' : true, 'bg-ring ' : message.replyData?.uid == userData.uid }}
+                  >
+                    <Reply/>
+                    <Avatar.Root>
+                      <Avatar.Image
+                        src={cachedUsers[
+                          cachedUsers.findIndex(
+                            (obj: databaseUser) =>
+                              obj.uid == message?.replyData?.uid,
+                          )
+                        ]?.pfpUrl}
+                      />
+                      <Avatar.Fallback
+                        >{cachedUsers[
+                          cachedUsers.findIndex(
+                            (obj: databaseUser) =>
+                              obj.uid == message?.replyData?.uid,
+                          )
+                        ]?.displayName.substring(0, 1)}</Avatar.Fallback
+                      >
+                    </Avatar.Root>
+                    <div class="flex flex-col w-full">
+                      <p class={{'wrap-anywhere text-primary' : true, 'text-white' : message.replyData?.uid == userData.uid }}>{cachedUsers[
                         cachedUsers.findIndex(
                           (obj: databaseUser) =>
                             obj.uid == message?.replyData?.uid,
@@ -1354,10 +1374,14 @@
                             obj.uid == message?.replyData?.uid,
                         )
                       ]?.username}):
-
-                      {message?.replyData?.message}
+                      </p>
+                      <p class={{'wrap-anywhere w-full text-primary' : true, 'text-white' : message.replyData?.uid == userData.uid }}>{message?.replyData?.message}</p>
                     </div>
-                  {/if}
+                  </div>
+                {/if}
+                <div class="flex justify-end w-full">
+                  <!-- Container for the entire message box -->
+                   
                   <div
                     class="flex flex-col outline w-100 rounded-2xl p-2 items-end gap-1"
                     in:fade|global={{ delay: i * 20, duration: 600 }}
@@ -1449,7 +1473,8 @@
                           class="self-start font-bold text-left wrap-break-word max-w-[90%]"
                           style="font-size: {defaultFontSize}"
                         >
-                          {message?.message}
+                        {message.message}
+                          
                         </p>
                         <DropdownMenu.Root>
                           <DropdownMenu.Trigger
@@ -1470,10 +1495,11 @@
                               <DropdownMenu.Item
                                 onclick={() => {
                                   replyingMessage = message.docName;
-                                  getReplyData(replyingMessage, message);
+                                  getReplyData(replyingMessage);
                                 }}>Reply</DropdownMenu.Item
                               >
                               <DropdownMenu.Item>Pin</DropdownMenu.Item>
+                              <DropdownMenu.Item onclick={() => deleteMessage(message)}>Delete</DropdownMenu.Item>
                             </DropdownMenu.Group>
                           </DropdownMenu.Content>
                         </DropdownMenu.Root>
@@ -1496,13 +1522,53 @@
                           >
                         </form>
                       {/if}
-
-                      <!-- Message settings/controls (WIP DROPDOWN) -->
                     </div>
                   </div>
                 </div>
                 <!-- Messages not sent by user -->
               {:else}
+              {#if message.replyTo}
+              <div class="w-full min-h-5"></div>
+                
+                <div
+                  class="flex outline w-100 min-h-fit rounded-sm items-center gap-4 h-fit p-2 self-start scale-95 opacity-85"
+                >
+                  <Reply />
+                  <Avatar.Root>
+                    <Avatar.Image
+                      src={cachedUsers[
+                        cachedUsers.findIndex(
+                          (obj: databaseUser) =>
+                            obj.uid == message?.replyData?.uid,
+                        )
+                      ]?.pfpUrl}
+                    />
+                    <Avatar.Fallback
+                      >{cachedUsers[
+                        cachedUsers.findIndex(
+                          (obj: databaseUser) =>
+                            obj.uid == message?.replyData?.uid,
+                        )
+                      ]?.displayName.substring(0, 1)}</Avatar.Fallback
+                    >
+                  </Avatar.Root>
+                  <div class="flex flex-col w-full">
+                    <p class="text-gray-500 wrap-anywhere">{cachedUsers[
+                      cachedUsers.findIndex(
+                        (obj: databaseUser) =>
+                          obj.uid == message?.replyData?.uid,
+                      )
+                    ]?.displayName} (@{cachedUsers[
+                      cachedUsers.findIndex(
+                        (obj: databaseUser) =>
+                          obj.uid == message?.replyData?.uid,
+                      )
+                    ]?.username}):
+                    </p>
+                    <p class="wrap-anywhere w-full text-gray-500">{message?.replyData?.message}</p>
+                  </div>
+                </div>
+              {/if}
                 <!-- Sets it to the left side if it was not sent by the user -->
                 <div class="flex justify-start w-full">
                   <!-- Container for the entire message box -->
@@ -1611,13 +1677,14 @@
                             <DropdownMenu.Item
                               onclick={() => {
                                 replyingMessage = message.docName;
-                                getReplyData(replyingMessage, message);
+                                getReplyData(replyingMessage);
                               }}>Reply</DropdownMenu.Item
                             >
                             <DropdownMenu.Item>Pin</DropdownMenu.Item>
                           </DropdownMenu.Group>
                         </DropdownMenu.Content>
                       </DropdownMenu.Root>
+                      
                       <p
                         class="self-end font-bold text-right wrap-break-word max-w-[90%]"
                         style="font-size: {defaultFontSize}"
