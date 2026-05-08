@@ -1,93 +1,90 @@
 <script lang="ts">
-    import { auth } from "$lib/firebase";
-    import { onAuthStateChanged, signOut, type Unsubscribe } from "firebase/auth";
-    import { CollectionReference, Timestamp } from "firebase/firestore";
-    import { onDestroy, onMount } from "svelte";
+  import { auth } from "$lib/firebase";
+  import { onAuthStateChanged, signOut, type Unsubscribe } from "firebase/auth";
+  import {
+    collection,
+    doc,
+    getDocs,
+    getDoc,
+    addDoc,
+    deleteDoc,
+    updateDoc,
+    setDoc,
+    onSnapshot,
+    query,
+    orderBy,
+    limit,
+    arrayUnion,
+    arrayRemove,
+    CollectionReference,
+    Timestamp,
+    type DocumentData,
+  } from "firebase/firestore";
+  import { onDestroy, onMount } from "svelte";
 
-    type userFromDatabase = {
-        displayName: string;
-        friendUIDs: Array<string>;
-        inboundRequests: Array<string>;
-        pfpUrl: string;
-        username: string;
-        uid: string;
-    };
+  type userDoc = {
+    displayName: string;
+    friendUIDs: Array<string>;
+    inboundRequests: Array<string>;
+    pfpUrl: string;
+    username: string;
+    uid: string;
+  };
 
-    type Chat = {
-        allowedUIDs: Array<string>;
-        chatName: string;
-        docId: any;
-        photoURL: string;
-        owner: string;
-        collection: string;
-    };
+  type Chat = {
+    allowedUIDs: Array<string>;
+    chatName: string;
+    docId: any;
+    photoURL: string;
+    owner: string;
+    collection: string;
+  };
 
-    type Message = {
-        uid: string;
-        message: string;
-        timeStamp: Timestamp;
-        docName: string;
-        replyTo: string;
-        replyData: Message;
-        chatId: string;
-    };
+  type Message = {
+    uid: string;
+    message: string;
+    timeStamp: Timestamp;
+    docName: string;
+    replyTo: string;
+    replyData: Message;
+    chatId: string;
+  };
 
-    onMount(() => {
+  onMount(() => {});
 
-    });
+  onDestroy(() => {});
 
-    onDestroy(() => {
+  //#region Login
+  let loginMode: "login" | "register" = $state("login");
 
-    })
+  onAuthStateChanged(auth, (user) => {});
 
-    //#region Login
-    let loginMode: "login" | "register" = $state("login");
+  async function handleGoogleLogin() {}
 
-    onAuthStateChanged(auth, (user) => {
+  async function handlePasswordLogin() {}
 
-    });
+  async function handleLogout() {
+    await signOut(auth);
+  }
 
-    async function handleGoogleLogin(){
+  async function getUserData() {}
 
-    }
+  class userData {
+    public constructor(userDocRef: DocumentData) {}
 
-    async function handlePasswordLogin(){
+    public displayNameInput = $state();
+    public changeDisplayName() {}
 
-    }
+    public usernameInput = $state();
+    public changeUsername() {}
 
-    async function handleLogout() {
-        await signOut(auth);
-    }
+    public pfpInput = $state();
+    public changePfp() {}
+  }
+  //#endregion
 
-    async function getUserData(){
+  async function fetchUserData(uid: string) {}
 
-    }
-
-    class editUserData {
-        public displayNameInput = $state();
-        public static changeDisplayName(){
-            
-        }
-
-        public usernameInput = $state();
-        public static changeUsername(){
-            
-        }
-
-        public pfpInput = $state();
-        public static changePfp(){
-            
-        }
-    }
-    //#endregion
-
-    async function fetchUserData(uid: string){
-
-    }
-
-    let snapshotUnsubs: Unsubscribe[] = $state([]);
-    async function openCollectionSnapshot(collectionRef: CollectionReference){
-
-    }
+  let snapshotUnsubs: Unsubscribe[] = $state([]);
+  async function openCollectionSnapshot(collectionRef: CollectionReference) {}
 </script>
-

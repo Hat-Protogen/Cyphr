@@ -174,8 +174,16 @@
 
   let newDisplay = $state("");
   async function changeDisplay() {
-    if(newDisplay.trim() !== "" && newDisplay != userData?.displayName && userData != undefined){
-      await setDoc(doc(db, "Accounts", userData.uid), {displayName: newDisplay, }, {merge: true});
+    if (
+      newDisplay.trim() !== "" &&
+      newDisplay != userData?.displayName &&
+      userData != undefined
+    ) {
+      await setDoc(
+        doc(db, "Accounts", userData.uid),
+        { displayName: newDisplay },
+        { merge: true },
+      );
       userData.displayName = newDisplay;
       toast("Changed display name");
       newDisplay = "";
@@ -187,24 +195,32 @@
 
   let newUser = $state("");
   async function changeUsername() {
-    if(newUser.trim() !== "" && newUser != userData?.username && userData != undefined){
-      if(!invalidChars.some((char) => newUser.trim().includes(char))){
+    if (
+      newUser.trim() !== "" &&
+      newUser != userData?.username &&
+      userData != undefined
+    ) {
+      if (!invalidChars.some((char) => newUser.trim().includes(char))) {
         const q = query(
-          collection(db, "Accounts"), 
-          where("username", '==', newUser), 
-          limit(1) // Only fetch one document to save resources
+          collection(db, "Accounts"),
+          where("username", "==", newUser),
+          limit(1), // Only fetch one document to save resources
         );
 
-      const querySnapshot = await getDocs(q);
-      
+        const querySnapshot = await getDocs(q);
+
         // .empty returns true if no documents match the criteria
-        if(querySnapshot.empty){
-          await setDoc(doc(db, "Accounts", userData.uid), {username: newUser}, {merge: true});
+        if (querySnapshot.empty) {
+          await setDoc(
+            doc(db, "Accounts", userData.uid),
+            { username: newUser },
+            { merge: true },
+          );
           userData.username = newUser;
           toast("Changed username");
           newUser = "";
         } else {
-          toast("Username is taken")
+          toast("Username is taken");
         }
       } else {
         toast("Cannot use invalid characters");
@@ -215,8 +231,16 @@
 
   let newPfp = $state("");
   async function changePfp() {
-    if(newPfp.trim() !== "" && newPfp != userData?.pfpUrl && userData != undefined){
-      await setDoc(doc(db, "Accounts", userData.uid), {pfpUrl: newPfp}, {merge: true});
+    if (
+      newPfp.trim() !== "" &&
+      newPfp != userData?.pfpUrl &&
+      userData != undefined
+    ) {
+      await setDoc(
+        doc(db, "Accounts", userData.uid),
+        { pfpUrl: newPfp },
+        { merge: true },
+      );
       userData.pfpUrl = newPfp;
       toast("Changed username");
       newPfp = "";
@@ -240,6 +264,9 @@
         // LOAD CURRENT USERS SETTINGS
         // CREATE A LISTENER FOR THE USERS DATA AS IT CHANGES
         // (SPECIFICALLY FOR INBOUND FRIEND REQUESTS)
+        for (var i = 0; i < userData.inboundRequests.length; i++) {
+          cacheUser(userData.inboundRequests[i]);
+        }
 
         // fetchUsers();
         loadgChats();
@@ -499,7 +526,9 @@
         cachedMessages[i + 1].sort(
           (a: Message, b: Message) => a.timeStamp.seconds - b.timeStamp.seconds,
         );
-        await cachedMessages[i + 1].filter((message: Message) => {message.chatId == chatOpened.docId});
+        await cachedMessages[i + 1].filter((message: Message) => {
+          message.chatId == chatOpened.docId;
+        });
 
         messages = cachedMessages[i + 1];
         tempList = new Set();
@@ -651,11 +680,13 @@
       let filteredArr = await messages.filter((el: Message) => {
         const duplicate = tempList2.has(el.docName);
         tempList2.add(el.docName);
-        return !duplicate
+        return !duplicate;
       });
 
       messages = await filteredArr;
-      await messages.filter((message) => {message.chatId == chatOpened.docId});
+      await messages.filter((message) => {
+        message.chatId == chatOpened.docId;
+      });
 
       cachedMessages.push(chatOpened.docId);
       cachedMessages.push(messages);
@@ -905,19 +936,19 @@
     // Convert username to a uid
     let userFromDatabase = await usernameToDoc(username);
 
-    if (userFromDatabase != null && userData != null) {
+    if (userFromDatabase != undefined && userData != undefined) {
       if (
         userData?.friendUIDs.includes(userFromDatabase.uid) ||
-        userFromDatabase.friendUIDs.includes(userData.uid)
+        userFromDatabase?.friendUIDs.includes(userData.uid)
       ) {
         toast("User already friended");
         return;
-      } else if (userFromDatabase.inboundRequests.includes(userData.uid)) {
+      } else if (userFromDatabase?.inboundRequests?.includes(userData.uid)) {
         toast("Already sent friend request");
         return;
       }
 
-      let newFriend = userFromDatabase.uid;
+      newFriend = userFromDatabase.uid;
 
       await updateDoc(doc(db, "Accounts", newFriend), {
         inboundRequests: arrayUnion(userData.uid),
@@ -949,19 +980,30 @@
     }
   }
 
-  async function acceptRequest(friendUid: string) {}
+  async function acceptRequest(friendUid: string) {
+    if (userData?.uid != undefined) {
+      await updateDoc(doc(db, "Accounts", userData.uid), {
+        inboundRequests: arrayRemove(friendUid),
+        friendUIDs: arrayUnion(friendUid),
+      });
+      userData.friendUIDs.filter((item) => item !== friendUid);
+      await updateDoc(doc(db, "Accounts", friendUid), {
+        friendUIDs: arrayUnion(userData.uid),
+      });
+      toast("Friended user");
+    } else {
+      console.error("userData is undefined");
+    }
+  }
 
   // Changes the current chat's name
   async function changeChatName() {
-    if(newChatName != currentChatDetails.name && newChatName.trim() != ""){
-
+    if (newChatName != currentChatDetails.name && newChatName.trim() != "") {
     }
   }
 
   // Changes the current chat's photo
-  async function changeChatPhoto() {
-
-  }
+  async function changeChatPhoto() {}
 
   // The message just sent by the user
   let formMessage: string = $state("");
@@ -1059,12 +1101,16 @@
   async function getReplyData(replyDoc: string) {
     if (
       cachedMessages[
-        await cachedMessages.findIndex((obj: Message) => obj.docName == replyDoc)
+        await cachedMessages.findIndex(
+          (obj: Message) => obj.docName == replyDoc,
+        )
       ]
     ) {
       replyData =
         cachedMessages[
-          await cachedMessages.findIndex((obj: Message) => obj.docName == replyDoc)
+          await cachedMessages.findIndex(
+            (obj: Message) => obj.docName == replyDoc,
+          )
         ];
 
       return replyData;
@@ -1971,11 +2017,20 @@
                   <div
                     class="min-w-50 w-fit h-20 flex text-2xl rounded-sm border items-center gap-4 p-2"
                   >
-                    {#each userData.inboundRequests as incomingRequest}
-                      <div>
-                        {incomingRequest}
-                      </div>
-                    {/each}
+                    <Avatar.Root class="ml-4">
+                      <Avatar.Image
+                        src={cUser.pfpUrl}
+                        alt={cUser.displayName}
+                      />
+                      <Avatar.Fallback
+                        >{cUser.displayName.substring(0, 1)}</Avatar.Fallback
+                      >
+                    </Avatar.Root>
+                    <div>
+                      <p>{cUser.displayName}</p>
+                      <p class="text-sm text-gray-500">@{cUser.username}</p>
+                    </div>
+                    <Button onclick={() => acceptRequest(cUser.uid)}>+</Button>
                   </div>
                 {/if}
               {/each}
@@ -2002,12 +2057,20 @@
                   <Dialog.Trigger>
                     <Button>Account</Button>
                   </Dialog.Trigger>
-                  
+
                   <Dialog.Content>
                     <p>Account settings</p>
                     <form>
-                      <Input onchange={changeDisplay} bind:value={newDisplay} placeholder={userData.displayName}></Input>
-                      <Input onchange={changeUsername} bind:value={newUser} placeholder={userData.username}></Input>
+                      <Input
+                        onchange={changeDisplay}
+                        bind:value={newDisplay}
+                        placeholder={userData.displayName}
+                      ></Input>
+                      <Input
+                        onchange={changeUsername}
+                        bind:value={newUser}
+                        placeholder={userData.username}
+                      ></Input>
                       <div class="flex gap-2">
                         {#if newPfp.trim() == ""}
                           <Avatar.Root>
@@ -2036,16 +2099,32 @@
                             >
                           </Avatar.Root>
                         {/if}
-                        <Input onchange={changePfp} bind:value={newPfp} placeholder={userData.pfpUrl}></Input>
+                        <Input
+                          onchange={changePfp}
+                          bind:value={newPfp}
+                          placeholder={userData.pfpUrl}
+                        ></Input>
                         <Dialog.Close class="flex gap-2">
-                          <Button onclick={() => {changePfp(); changeDisplay(); changeUsername()}}>Save</Button>
-                          <Button onclick={() => {newPfp = ""; newUser = ""; newDisplay = ""}}>Cancel</Button>
+                          <Button
+                            onclick={() => {
+                              changePfp();
+                              changeDisplay();
+                              changeUsername();
+                            }}>Save</Button
+                          >
+                          <Button
+                            onclick={() => {
+                              newPfp = "";
+                              newUser = "";
+                              newDisplay = "";
+                            }}>Cancel</Button
+                          >
                         </Dialog.Close>
-                      </div>          
+                      </div>
                     </form>
                   </Dialog.Content>
                 </Dialog.Root>
-                
+
                 <!-- <DropdownMenu.Item>Set picture</DropdownMenu.Item>
                 <DropdownMenu.Item>Change name</DropdownMenu.Item> -->
               </DropdownMenu.Group>
@@ -2189,7 +2268,9 @@
                         >
                       </Avatar.Root>
                       <p>{savedUser.displayName}</p>
-                      <p class="text-gray-500 wrap-anywhere w-full min-w-45">@{savedUser.username}</p>
+                      <p class="text-gray-500 wrap-anywhere w-full min-w-45">
+                        @{savedUser.username}
+                      </p>
                       {#if currentChatDetails.owner == savedUser.uid}
                         <Crown />
                       {/if}
