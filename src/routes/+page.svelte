@@ -172,11 +172,56 @@
     await signOut(auth);
   }
 
-  async function changeDisplay() {}
+  let newDisplay = $state("");
+  async function changeDisplay() {
+    if(newDisplay.trim() !== "" && newDisplay != userData?.displayName && userData != undefined){
+      await setDoc(doc(db, "Accounts", userData.uid), {displayName: newDisplay, }, {merge: true});
+      userData.displayName = newDisplay;
+      toast("Changed display name");
+      newDisplay = "";
+    } else {
+      toast("Cannot use invalid characters");
+      return;
+    }
+  }
 
-  async function changeUsername() {}
+  let newUser = $state("");
+  async function changeUsername() {
+    if(newUser.trim() !== "" && newUser != userData?.username && userData != undefined){
+      if(!invalidChars.some((char) => newUser.trim().includes(char))){
+        const q = query(
+          collection(db, "Accounts"), 
+          where("username", '==', newUser), 
+          limit(1) // Only fetch one document to save resources
+        );
 
-  async function changePfp() {}
+      const querySnapshot = await getDocs(q);
+      
+        // .empty returns true if no documents match the criteria
+        if(querySnapshot.empty){
+          await setDoc(doc(db, "Accounts", userData.uid), {username: newUser}, {merge: true});
+          userData.username = newUser;
+          toast("Changed username");
+          newUser = "";
+        } else {
+          toast("Username is taken")
+        }
+      } else {
+        toast("Cannot use invalid characters");
+        return;
+      }
+    }
+  }
+
+  let newPfp = $state("");
+  async function changePfp() {
+    if(newPfp.trim() !== "" && newPfp != userData?.pfpUrl && userData != undefined){
+      await setDoc(doc(db, "Accounts", userData.uid), {pfpUrl: newPfp}, {merge: true});
+      userData.pfpUrl = newPfp;
+      toast("Changed username");
+      newPfp = "";
+    }
+  }
 
   let userData: databaseUser | undefined = $state();
 
@@ -258,6 +303,7 @@
     replyTo: string;
     docName: string;
     replyData: Message;
+    chatId: string;
   };
 
   let gcList: Array<Chat> = $state([]);
@@ -448,17 +494,29 @@
           tempList.add(el.docName);
           return !duplicate;
         });
-        cachedMessages[i + 1] = filteredArr;
+
+        cachedMessages[i + 1] = await filteredArr;
         cachedMessages[i + 1].sort(
           (a: Message, b: Message) => a.timeStamp.seconds - b.timeStamp.seconds,
         );
+        await cachedMessages[i + 1].filter((message: Message) => {message.chatId == chatOpened.docId});
 
         messages = cachedMessages[i + 1];
+        tempList = new Set();
+        filteredArr = await messages.filter((el: Message) => {
+          const duplicate = tempList.has(el.docName);
+          tempList.add(el.docName);
+          return !duplicate;
+        });
+
+        messages = await filteredArr;
+
         console.log("LOADED CACHED MESSAGES");
         loaded = true;
 
         await wait(200);
         scroll.scrollToBottom();
+        console.log(messages);
       }
     }
 
@@ -469,7 +527,7 @@
       let usersInChat = chatOpened.allowedUIDs;
 
       // open listener
-      let unsub = onSnapshot(
+      let unsub = await onSnapshot(
         // Query for what it wants to load
         query(
           collection(
@@ -493,6 +551,7 @@
               let docData = {
                 docName: change.doc.id,
                 ...change.doc.data(),
+                chatId: chatOpened.docId,
               } as Message;
               if (docData.replyTo) {
                 docData.replyData = (await getReplyData(
@@ -525,6 +584,7 @@
               let newMessage = {
                 docName: change.doc.id,
                 ...change.doc.data(),
+                chatId: chatOpened.docId,
               } as Message;
               if (newMessage.replyTo) {
                 newMessage.replyData = (await getReplyData(
@@ -550,6 +610,7 @@
                       cachedMessages[i + 1][editedIndex] = {
                         docName: change.doc.id,
                         ...change.doc.data(),
+                        chatId: chatOpened.docId,
                       } as Message;
                     }
                     messages = cachedMessages[i + 1];
@@ -565,6 +626,7 @@
                       cachedMessages[i + 1][editedIndex] = {
                         docName: change.doc.id,
                         ...change.doc.data(),
+                        chatId: chatOpened.docId,
                       } as Message;
                     }
                   }
@@ -583,7 +645,17 @@
 
       unsubs.push(unsub);
 
-      messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
+      await messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
+
+      let tempList2 = new Set();
+      let filteredArr = await messages.filter((el: Message) => {
+        const duplicate = tempList2.has(el.docName);
+        tempList2.add(el.docName);
+        return !duplicate
+      });
+
+      messages = await filteredArr;
+      await messages.filter((message) => {message.chatId == chatOpened.docId});
 
       cachedMessages.push(chatOpened.docId);
       cachedMessages.push(messages);
@@ -677,8 +749,8 @@
   }
 
   // What will become the new chat's name and photo
-  let newChatName = $state();
-  let newChatPhoto = $state();
+  let newChatName = $state("");
+  let newChatPhoto = $state("");
 
   // Creates a new chat
   async function newChat(chatCollection: "DMs" | "Group Chats") {
@@ -880,10 +952,16 @@
   async function acceptRequest(friendUid: string) {}
 
   // Changes the current chat's name
-  async function changeChatName() {}
+  async function changeChatName() {
+    if(newChatName != currentChatDetails.name && newChatName.trim() != ""){
+
+    }
+  }
 
   // Changes the current chat's photo
-  async function changeChatPhoto() {}
+  async function changeChatPhoto() {
+
+  }
 
   // The message just sent by the user
   let formMessage: string = $state("");
@@ -981,12 +1059,12 @@
   async function getReplyData(replyDoc: string) {
     if (
       cachedMessages[
-        cachedMessages.findIndex((obj: Message) => obj.docName == replyDoc)
+        await cachedMessages.findIndex((obj: Message) => obj.docName == replyDoc)
       ]
     ) {
       replyData =
         cachedMessages[
-          cachedMessages.findIndex((obj: Message) => obj.docName == replyDoc)
+          await cachedMessages.findIndex((obj: Message) => obj.docName == replyDoc)
         ];
 
       return replyData;
@@ -1001,7 +1079,7 @@
         ),
       );
       replyData = { docName: docData.id, ...docData.data() } as Message;
-      cacheUser(replyData.uid);
+      await cacheUser(replyData.uid);
       return replyData;
     }
   }
@@ -1920,9 +1998,56 @@
               <DropdownMenu.Group>
                 <DropdownMenu.Label>Settings</DropdownMenu.Label>
                 <DropdownMenu.Separator />
-                <DropdownMenu.Item>Account</DropdownMenu.Item>
-                <DropdownMenu.Item>Set picture</DropdownMenu.Item>
-                <DropdownMenu.Item>Change name</DropdownMenu.Item>
+                <Dialog.Root>
+                  <Dialog.Trigger>
+                    <Button>Account</Button>
+                  </Dialog.Trigger>
+                  
+                  <Dialog.Content>
+                    <p>Account settings</p>
+                    <form>
+                      <Input onchange={changeDisplay} bind:value={newDisplay} placeholder={userData.displayName}></Input>
+                      <Input onchange={changeUsername} bind:value={newUser} placeholder={userData.username}></Input>
+                      <div class="flex gap-2">
+                        {#if newPfp.trim() == ""}
+                          <Avatar.Root>
+                            <Avatar.Image
+                              src={userData.pfpUrl}
+                              alt={userData.displayName}
+                            />
+                            <Avatar.Fallback
+                              >{userData.displayName.substring(
+                                0,
+                                1,
+                              )}</Avatar.Fallback
+                            >
+                          </Avatar.Root>
+                        {:else}
+                          <Avatar.Root>
+                            <Avatar.Image
+                              src={newPfp}
+                              alt={userData.displayName}
+                            />
+                            <Avatar.Fallback
+                              >{userData.displayName.substring(
+                                0,
+                                1,
+                              )}</Avatar.Fallback
+                            >
+                          </Avatar.Root>
+                        {/if}
+                        <Input onchange={changePfp} bind:value={newPfp} placeholder={userData.pfpUrl}></Input>
+                        <Dialog.Close class="flex gap-2">
+                          <Button onclick={() => {changePfp(); changeDisplay(); changeUsername()}}>Save</Button>
+                          <Button onclick={() => {newPfp = ""; newUser = ""; newDisplay = ""}}>Cancel</Button>
+                        </Dialog.Close>
+                      </div>          
+                    </form>
+                  </Dialog.Content>
+                </Dialog.Root>
+                
+                <!-- <DropdownMenu.Item>Set picture</DropdownMenu.Item>
+                <DropdownMenu.Item>Change name</DropdownMenu.Item> -->
               </DropdownMenu.Group>
             </DropdownMenu.Content>
           </DropdownMenu.Root>
@@ -1954,10 +2079,10 @@
                     {#each cachedUsers as savedUser}
                       {#if savedUser.uid == user}
                         <div
-                          class="flex justify-between border rounded-sm items-center p-5 wrap-break-word"
+                          class="flex justify-between border rounded-sm items-center p-5 wrap-break-word h-fit w-full"
                         >
                           <p class="text-2xl">{savedUser.displayName}</p>
-                          <p class="wrap-break-word text-gray-500 w-2">
+                          <p class="w-80 text-center text-gray-500">
                             @{savedUser.username}
                           </p>
                           <Button
@@ -1998,9 +2123,9 @@
                 <Button>Delete chat</Button>
               </Dialog.Trigger>
               <Dialog.Content>
-                <div>Are you sure you want to do this?</div>
+                <p>Are you sure you want to do this?</p>
                 <p>This chat gets deleted forever, no takebacks</p>
-                <p>Type the chat's name to confirm</p>
+                <p>Type the chats name to confirm</p>
                 <Input
                   bind:value={deleteChatNameConfirm}
                   placeholder={currentChatDetails.name}
@@ -2049,7 +2174,7 @@
                 {#each cachedUsers as savedUser}
                   {#if savedUser.uid == user}
                     <div
-                      class="flex flex-row w-full border p-2 rounded-sm h-15 items-center gap-2"
+                      class="flex flex-row w-full border p-2 rounded-sm min-h-15 h-fit items-center gap-2"
                     >
                       <Avatar.Root>
                         <Avatar.Image
@@ -2064,7 +2189,7 @@
                         >
                       </Avatar.Root>
                       <p>{savedUser.displayName}</p>
-                      <p class="text-gray-500">@{savedUser.username}</p>
+                      <p class="text-gray-500 wrap-anywhere w-full min-w-45">@{savedUser.username}</p>
                       {#if currentChatDetails.owner == savedUser.uid}
                         <Crown />
                       {/if}
@@ -2081,7 +2206,7 @@
 
   <!-- MOBILE LAYOUT -->
 {:else}
-  <p class="text-2xl">I can smell you're on mobile...</p>
+  <p class="text-2xl">I can tell you're on mobile...</p>
   <Button class="w-60 h-20 text-2xl" onclick={() => (isMobile = false)}
     >Go to pc layout lmao</Button
   >
