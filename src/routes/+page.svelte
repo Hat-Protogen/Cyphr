@@ -24,6 +24,7 @@
     type User,
     type Unsubscribe,
   } from "firebase/auth";
+
   // Which projects auth to use
   import { db, auth, googleProvider } from "$lib/firebase";
 
@@ -71,6 +72,7 @@
   //#region USER LOGIN
   let user: User | null | undefined = $state(undefined);
 
+  // Handles setting user variable stuff whenever they log in
   onAuthStateChanged(auth, (u) => {
     user = u;
     console.log("User logged in.");
@@ -99,6 +101,7 @@
     " ",
   ];
 
+  // Logs in user with an email and password
   async function handlePasswordLogin() {
     try {
       if (mode === "login") {
@@ -173,6 +176,8 @@
   }
 
   let newDisplay = $state("");
+
+  // Changes the users database display name
   async function changeDisplay() {
     if (
       newDisplay.trim() !== "" &&
@@ -194,6 +199,7 @@
   }
 
   let newUser = $state("");
+  // Changes the users database username
   async function changeUsername() {
     if (
       newUser.trim() !== "" &&
@@ -230,6 +236,7 @@
   }
 
   let newPfp = $state("");
+  // Changes the users database pfp
   async function changePfp() {
     if (
       newPfp.trim() !== "" &&
@@ -249,6 +256,7 @@
 
   let userData: databaseUser | undefined = $state();
 
+  // Gets the users other general data from the database (username, pfp, display name, etc)
   async function getUserData() {
     if (user != null) {
       let docRef = doc(db, "Accounts", `${user?.uid}`);
@@ -268,7 +276,6 @@
           cacheUser(userData.inboundRequests[i]);
         }
 
-        // fetchUsers();
         loadgChats();
         loadDmChats();
       } else {
@@ -288,7 +295,9 @@
   let isMobile = $state(false);
   let defaultFontSize = "18px";
 
+  // General load/start function
   onMount(async () => {
+    // Keeps console clear between runs
     console.clear();
     // Checks if the user is on mobile
     if (window.matchMedia("(any-hover:none)").matches) {
@@ -297,14 +306,18 @@
       isMobile = false;
     }
 
-    // Set user as online
-    // Increments every second
+    // Set user as online WIP
+
+
+    // Increments every second, used for timestamping messages
+    // So messages can say 1s ago, 2s ago, etc.
     while (true) {
       await wait(1000);
       currentMoment = Timestamp.now().seconds;
     }
   });
 
+  // How users are stored in the database (somewhat)
   type databaseUser = {
     displayName: string;
     friendUIDs: Array<string>;
@@ -314,6 +327,7 @@
     uid: string;
   };
 
+  // How chats are stored in the database (somewhat)
   type Chat = {
     allowedUIDs: Array<string>;
     chatName: string;
@@ -323,6 +337,7 @@
     chatCollection: string;
   };
 
+  // How messages are stored in the database (again somewhat)
   type Message = {
     uid: string;
     message: string;
@@ -336,6 +351,7 @@
   let gcList: Array<Chat> = $state([]);
   let dmList: Array<Chat> = $state([]);
 
+  // Loads all of a users groupchats
   async function loadgChats() {
     let gcCollection = collection(db, "Group Chats");
     let gchatsSnapshot = await getDocs(gcCollection);
@@ -360,6 +376,7 @@
     $state.snapshot(gcList);
   }
 
+  // Loads all DMS the user is in
   async function loadDmChats() {
     let dmCollection = collection(db, "DMs");
     let dmchatsSnapshot = await getDocs(dmCollection);
@@ -401,6 +418,9 @@
   // Reference to the current messages collection
   let messagesRef: any = $state();
 
+  // Whenever a user is interacted with (i.e they were in a group chat, friends list, etc.) store their data
+  // Prevents having to read a users data every time you open a group chat with them
+  // Does not use actual browser cache, just temporarily caches their data
   async function cacheUser(uid: string) {
     if (cachedUsers.findIndex((obj: databaseUser) => obj.uid == uid) == -1) {
       let userDoc = await getDoc(doc(db, "Accounts", `${uid}`));
@@ -430,6 +450,7 @@
   // List of all of the users in the current chat
   let usersInChat: string[] = $state([]);
 
+  // Caches all friends and people sending friend requests
   async function fetchUsers() {
     // fetch friends
     if (userData != undefined) {
@@ -444,12 +465,13 @@
       }
     }
 
-    // then comb through chats and grab those for cache
+    // then comb through chats and grab those for cache (later)
   }
 
   // "Cache" of all the messages in all of the opened chats
   let cachedMessages: any = $state([]);
 
+  // Opens the home page, resets chat details as no chat is active
   async function openHome() {
     currentChatDetails = {
       name: "",
@@ -463,6 +485,7 @@
     centerPageMode = "home";
   }
 
+  // Opens the friends page, resets chat details as no chat is active
   async function openFriends() {
     currentChatDetails = {
       name: "",
@@ -478,21 +501,24 @@
     centerPageMode = "friends";
   }
 
-  // Equivalent of "offmount";
+  // Equivalent of "offmount", when the site closes
   onDestroy(() => {
     console.log("bye");
+    // Closes all snapshot listeners
     unsubs.forEach((unsub) => unsub());
     unsubs = [];
   });
 
   let unsubs: Unsubscribe[] = $state([]);
 
+  // Opens a chat
   async function openChat(chatOpened: Chat) {
     // Sets some of the current details of the chat
 
     replyingMessage = "";
     replyData = {} as Message;
 
+    // Sets the active chat details to the chosen chat details
     centerPageMode = "chat";
     currentChatDetails.name = chatOpened.chatName;
     currentChatDetails.photo = chatOpened.photoURL;
@@ -509,10 +535,12 @@
 
     usersInChat = chatOpened.allowedUIDs;
 
+    // Caches all of the users in said chat
     for (var i = 0; i < usersInChat.length; i++) {
       await cacheUser(usersInChat[i]);
     }
 
+    // Adds the NEW messages to the current chat's messages, or a chats cached messages, prevents duplicates/adding over and over
     for (var i = 0; i < cachedMessages.length; i += 2) {
       if (cachedMessages[i] == chatOpened.docId) {
         let tempList = $state(new Set());
@@ -549,6 +577,7 @@
       }
     }
 
+    // Opens a snapshot for message data ONCE, to prevent multiple listeners running at the same time for a chat
     if (loaded) {
       return;
     } else {
@@ -557,7 +586,7 @@
 
       // open listener
       let unsub = await onSnapshot(
-        // Query for what it wants to load
+        // Query for what it wants to load (first 20 messages)
         query(
           collection(
             db,
@@ -576,6 +605,7 @@
               change.type === "added" &&
               chatOpened.docId == currentChatDetails.docid
             ) {
+              // New message in the current chat
               await cacheUser((change.doc.data() as Message).uid);
               let docData = {
                 docName: change.doc.id,
@@ -609,6 +639,7 @@
               change.type === "added" &&
               chatOpened.docId != currentChatDetails.docid
             ) {
+              // New message in a non-opened chat
               await cacheUser((change.doc.data() as Message).uid);
               let newMessage = {
                 docName: change.doc.id,
@@ -628,6 +659,7 @@
                   );
                 }
               }
+            // Finds the edited message and well, edits it
             } else if (change.type === "modified") {
               if (chatOpened.docId == currentChatDetails.docid) {
                 for (var i = 0; i < cachedMessages.length; i += 2) {
@@ -672,8 +704,10 @@
         },
       );
 
+      // List of listeners that need to be closed when the app is closed
       unsubs.push(unsub);
 
+      // Sort by time messages are sent
       await messages.sort((a, b) => a.timeStamp.seconds - b.timeStamp.seconds);
 
       let tempList2 = new Set();
@@ -716,6 +750,7 @@
   // Loads more chats when the user scrolls up
   async function loadMoreMessages() {
     let lastMessage = await messagesQuery[messagesQuery.length - 1];
+    
     let newMessages = await getDocs(
       query(
         collection(
@@ -755,7 +790,7 @@
       }
     }
 
-    // Loads all the users from the messages
+    // Loads all the users from the messages - WIP
   }
 
   // Converts UNIX timestamps to actual readable dates
@@ -832,6 +867,7 @@
   // Changes who has group chat controls (add member, delete)
   async function changeChatOwner() {}
 
+  // When given a username, find that users document, since docs are named by uid
   async function usernameToDoc(username: string) {
     let q = query(
       collection(db, "Accounts"),
@@ -932,6 +968,7 @@
   }
 
   let newFriend: string = $state("");
+  // Sends a friend request
   async function sendRequest(username: string) {
     // Convert username to a uid
     let userFromDatabase = await usernameToDoc(username);
@@ -962,6 +999,7 @@
     }
   }
 
+  // Removes a friend
   async function removeFriend(friendUid: string) {
     if (userData != null) {
       updateDoc(doc(db, "Accounts", friendUid), {
@@ -980,6 +1018,7 @@
     }
   }
 
+  // Accepts a friend request
   async function acceptRequest(friendUid: string) {
     if (userData?.uid != undefined) {
       await updateDoc(doc(db, "Accounts", userData.uid), {
@@ -996,7 +1035,7 @@
     }
   }
 
-  // Changes the current chat's name
+  // Changes the current chat's name WIP
   async function changeChatName() {
     if (newChatName != currentChatDetails.name && newChatName.trim() != "") {
     }
@@ -1082,6 +1121,7 @@
     }
   }
 
+  // Deletes a message
   async function deleteMessage(message: Message) {
     await deleteDoc(
       doc(
@@ -1098,6 +1138,8 @@
   let replyingMessage = $state("");
   let replyData: Message = $state({} as Message);
 
+  // When a user replies to a message, this'll get the data of said message, preventing issues with replying to an
+  // unloaded message
   async function getReplyData(replyDoc: string) {
     if (
       cachedMessages[
@@ -1178,7 +1220,7 @@
     };
   }
 
-  // logs whatever data i'm looking for quickly
+  // logs whatever data i'm looking for quickly, cause it can be annoying typing out state.snapshot for everything
   async function log(data: any) {
     console.log($state.snapshot(data));
     return;
@@ -1186,6 +1228,7 @@
 </script>
 
 <svelte:head>
+<!-- Sets the header, including the name of the chat if applicable -->
   {#if currentChatDetails.name != ""}
     <title>Cyphr - {currentChatDetails.name}</title>
   {:else}
@@ -2287,6 +2330,7 @@
 
   <!-- MOBILE LAYOUT -->
 {:else}
+<!-- no mobile layout -->
   <p class="text-2xl">I can tell you're on mobile...</p>
   <Button class="w-60 h-20 text-2xl" onclick={() => (isMobile = false)}
     >Go to pc layout lmao</Button
